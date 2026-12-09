@@ -10011,3 +10011,193 @@ recordatorios dentro de las 24 h los sigue mandando el bot que lleva la conversa
   vitest 179/179 y build verdes; migración local 2 corridas idempotentes). Auditoría de `seguridad`
   de 2, 3 y 4 en curso sobre `569b020`. Pendiente menor: `test_variante_crear_bot.py::
   test_la_salida_no_lleva_correo_ni_valores_de_config` es intermitente («573» en microsegundos).
+
+---
+
+## Ahorro de costos sin clientes: respaldo, Fargate Spot y base a Supabase — 8 y 9 de diciembre de 2026
+
+**Pedido del CEO**: Gloma no tiene clientes; respaldar la base y bajar todo lo que no
+haga falta. Primero pidió apagar la app y dejar solo la landing; al ver que eso tumba
+el WhatsApp de Gloma, a Lía y el formulario, **cambió el objetivo**: la app sigue viva
+y se baja el costo con capas gratuitas.
+
+### De dónde sale la plata (noviembre, US$ 63,3)
+
+| Servicio | US$/mes | Qué es |
+|---|---|---|
+| RDS | 32,1 | db.t3.micro 27,4 + disco 20 GB 4,4 + respaldos 0,4 (la base pesa **31 MB**) |
+| ECS Fargate | 15,3 | 1 task 0,25 vCPU / 0,5 GB todo el mes |
+| Bedrock | 4,4 | Haiku 4.5, por uso |
+| WorkMail | 4,0 | contacto@glomacx.com (se conserva) |
+| IPv4 pública | 3,6 | la de la task de Fargate |
+| Route 53 | 2,0 | 4 zonas (glomacx, glomabeauty, mascotas, `multiagente.local` de Cloud Map) |
+| Amplify / ECR / API Gateway / Cloud Map / S3 | 1,8 | |
+
+- **La cuenta ya no tiene la capa gratuita de 12 meses** (solo «Always Free»: Lambda,
+  CloudWatch, KMS). Dentro de AWS no hay base gratis para esta cuenta.
+- **Ruteo**: no queda ahorro material. El grande (ALB, US$ 16/mes) se hizo en el
+  Sprint 17. API Gateway + Cloud Map son US$ 0,16; el VPC Link de HTTP API no cobra;
+  la IPv4 es necesaria para que la task salga a internet (un NAT costaría ~US$ 37).
+  Quitar Fargate + IPv4 exigiría pasar el backend a Lambda (refactor de días: tareas
+  en segundo plano, ffmpeg, arranque en frío) — queda como opción futura.
+
+### Hecho
+
+| Qué | Detalle |
+|---|---|
+| Snapshot manual RDS | `respaldo-pausa-2026-12-08` (available) |
+| pg_dump completo | `~/Documents/gloma_respaldos/multiagente_db_2026-12-08.dump` (2,2 MB, fuera del repo, con `.sha256`). **Restaurado de prueba** en una BD temporal del Postgres del host: 41 tablas y conteos idénticos a producción (15.622 mensajes, 1.308 conversaciones, 310 mascotas, 455 fotos, 349 coincidencias); la BD temporal se borró |
+| ECR | lifecycle policy: conservar las **10 imágenes más recientes** (vista previa: caen 111 de 121; la más vieja que queda es del 21-oct, rev ~110) |
+| Fargate Spot | clúster con `FARGATE` + `FARGATE_SPOT` (sin estrategia por defecto: `rds_exec.sh`, `rds_query.sh` y el scheduler diario siguen con `--launch-type FARGATE`); el servicio corre en `FARGATE_SPOT`, rev 121. Verificado: `/docs` 200, login con correo inexistente 401 (la base responde) y tick `status=200` cada minuto |
+| Suscripción de prueba (team 7, $3.000) | **pausada** igual que Arranquemos: `next_charge_at` 2027-01-07 → `NULL`, `status` sigue `active`, tarjeta conservada; condicionado al estado leído y sin cobros en vuelo |
+
+Task-def nueva `multiagente-respaldo` (rev 2, imagen `postgres:15`) para sacar el volcado
+por CloudWatch. **Gotcha**: el modo por defecto de los logs de ECS ahora es
+`non-blocking` con búfer de 1 MB; la rev 1 perdió todo lo que pasó de 1 MB **sin
+error** (llegaron 20 de 60 líneas). La rev 2 usa `"mode": "blocking"` + `sleep 20`, y
+aun así CloudWatch tardó ~1 min en mostrar todo: se espera la marca `RESPALDO_FIN`.
+
+**Para volver a Fargate normal**: `aws ecs update-service --cluster multiagente-cluster
+--service multiagente-backend-service --capacity-provider-strategy
+capacityProvider=FARGATE,weight=1 --force-new-deployment --region sa-east-1`.
+
+### ⚠️ Error: el cobro automático cobra doble (pendiente, bloqueante antes de cobrarle a un cliente)
+
+La suscripción de prueba de la cuenta Gloma se cobró **2 veces el 7-oct, 2 el 7-nov y 3
+el 7-dic** (cobros 3-4, 5-6, 7 + 9 + 10; el 8 fue rechazado). Causa:
+`_hay_cobro_en_curso` (`services/suscripciones.py`) solo considera «en vuelo» un cobro
+`pending` durante **10 min**, pero Wompi tarda 15-20 min en aprobar y
+`_reconciliar_colgados` no pregunta antes de los 15 (`ESPERA_ANTES_DE_RECONCILIAR`).
+Entre el minuto 10 y la aprobación, el tick (cada 5 min) lanza otro cobro del mismo
+ciclo. A Arranquemos no le pasó el 2-oct porque su cobro se aprobó a los 10,5 min.
+Fix a diseñar: un `pending` con `provider_tx_id` bloquea el ciclo hasta que la
+reconciliación lo resuelva (sin ventana), e idempotencia por (suscripción, ciclo).
+Los cobros de más fueron a la tarjeta del CEO ($3.000 c/u); reembolsarlos es decisión suya.
+
+### En curso: base a Supabase Free (São Paulo)
+
+Decisión del CEO: mudar la base a Supabase Free `sa-east-1` y borrar RDS con snapshot
+final. Neon se descartó: su plan gratis da 100 CU-h/mes y el tick de cada minuto la
+mantiene despierta todo el mes (~182 h). Supabase Free: 500 MB, sin tope de horas,
+pooler IPv4 en modo sesión; **no trae respaldos** (se hará uno diario a S3) y la base
+queda en internet con contraseña + TLS. En el corte, `DB_POOL_SIZE`/`DB_MAX_OVERFLOW`
+bajan de 15/15 a 5/5: el pooler gratis da 15 conexiones. La base no tiene extensiones,
+funciones ni triggers. Revisión de diseño del agente `seguridad` en curso.
+
+Costo esperado al terminar: **~US$ 20/mes** (Fargate Spot ~5, IPv4 3,6, Bedrock ~4 por
+uso, WorkMail 4, Route 53 2, resto ~1,5).
+
+### Revisión de diseño de `seguridad` sobre Supabase (9-dic) — NO APTO tal cual
+
+1 crítico, 6 altos, 6 medios, 6 bajos. Bloqueantes: C1 y A1–A6.
+
+- **C1 (crítico)**: las tablas restauradas en `public` quedarían expuestas por REST/GraphQL
+  con la llave publishable, que es pública. Antes de restaurar: Data API apagada +
+  `ALTER DEFAULT PRIVILEGES … REVOKE` a `anon`/`authenticated`/`service_role`; después:
+  `REVOKE ALL` + RLS sin políticas en las 41 tablas, y verificación desde fuera.
+- **A1**: el volcado del 8-dic pasó por stdout → hay una copia completa de la base en
+  base64 en `/ecs/multiagente-backend` (2 streams `respaldo/respaldo/…`, retención
+  «nunca expira»). Ya hecho: task-defs `multiagente-respaldo:1` y `:2` dadas de baja
+  (INACTIVE). **Borrar esos streams y fijar retención espera la orden del CEO.** Ningún
+  procedimiento nuevo saca datos por CloudWatch.
+- **A2**: FileVault **apagado** en el Mac del CEO (ahí está el dump). Ya hecho: `chmod
+  600` a los `CREDENCIALES*.txt` (dos estaban en 0644); verificado sin imprimirla que
+  la `APP_ENCRYPTION_KEY` de producción no está en ningún archivo del repo, de
+  `gloma_respaldos/` ni de la memoria.
+- **A3**: rol propio `gloma_app` (dueño de las tablas, sin superusuario) en vez de
+  `postgres`. **A4**: Enforce SSL + `PGSSLMODE=verify-full` con la CA de Supabase en la
+  imagen. **A5**: MFA y sin tokens persistentes en la cuenta de Supabase. **A6**: DPA
+  de Supabase aceptado y archivado, `/privacidad` con el nuevo encargado, aviso a
+  Arranquemos (responsable de los datos de sus clientes).
+- Medios: parámetro SSM nuevo (no sobrescribir `POSTGRES_PASSWORD`, rompe el rollback);
+  congelar escrituras en el corte y fijar la revisión del scheduler
+  `arranquemos-cierre-inactivas`; respaldo diario a S3 restaurado con éxito **antes**
+  de borrar RDS; pool de la app vs. pool de 15 del pooler; prohibido el MCP/CLI de
+  Supabase contra producción y el `psql` directo.
+- Bajos ya hechos: `.gitignore` cubre `*.dump`, `*.sql`, `*.sql.gz`, `*.backup` (con
+  excepción para `documentacion_bd/esquema.sql`); copia **cifrada** del snapshot:
+  `respaldo-pausa-2026-12-08-cifrado` (KMS `aws/rds`).
+
+Alternativa en precio para no sacar la base de la red privada: Postgres propio en una
+EC2 sin IP pública (t4g.micro US$ 9,78 + 8 GB gp3 US$ 1,22 ≈ US$ 11/mes; t4g.nano ≈ US$ 6
+con 0,5 GB de RAM, justo). Evita C1, A3-A6 y la exposición a internet; a cambio, la base
+la administramos nosotros (parches y respaldos).
+
+### Decisión del CEO (9-dic): Postgres propio en AWS, no Supabase; los logs no se borran
+
+Con las condiciones de `seguridad` sobre la mesa, el CEO eligió **Postgres propio en una
+EC2 sin IP pública** (~US$ 11/mes) en vez de Supabase, y **no borrar nada** de CloudWatch
+(la copia del volcado del 8-dic se queda en `/ecs/multiagente-backend`, sin retención).
+
+### Migración a `gloma-db` — HECHA (9-dic, corte 06:28 → 06:34 UTC)
+
+| Pieza | Detalle |
+|---|---|
+| Instancia | `gloma-db` `i-00118b4a559cecd71`, t4g.micro AL2023 arm64, IP privada fija `172.31.15.200` (sa-east-1a), **sin IP pública**, IMDSv2, protección contra terminación, créditos `standard`, disco 8 GB gp3 cifrado que no se borra con la instancia |
+| Postgres | 15.20, UTC, TLS obligatorio (pg_hba solo `hostssl` del rol de la app a su base desde la VPC; `postgres` solo por socket local) |
+| Red | SG `gloma-db-ec2-sg` (`sg-02c40cfaea50800d7`): entra solo el SG del backend al 5432, sale solo a S3:443. Gateway endpoint S3 `vpce-018620942aad5694d` en la tabla de rutas principal (gratis; el tráfico del backend a S3 también pasa por ahí, ningún bucket tiene política por IP) |
+| Secreto | contraseña nueva de 40 caracteres en SSM `/multiagente/prod/POSTGRES_PASSWORD_EC2` (el de RDS **no** se tocó: rollback intacto). A la instancia solo le llegó el verificador SCRAM por user-data |
+| Respaldos | bucket `gloma-respaldos-bd-747456040509` (privado, SSE, versionado, solo TLS, expira a 35 días); timer diario 08:00 UTC; el rol de la instancia solo puede escribir en `diario/` |
+| Backend | task-def **:122** = :121 + `POSTGRES_HOST=172.31.15.200`, `PGSSLMODE=require` y el secreto nuevo. Sigue en Fargate Spot |
+| Scheduler | `arranquemos-cierre-inactivas` fijado a `multiagente-backend:122` (antes tomaba la última revisión) |
+| Código | `infra/gloma_db/user_data.sh` (arranque, sin secretos) y `infra/gloma_db/README.md` (restaurar, reemplazar la instancia, volver a RDS) |
+
+Migración con la task `multiagente-migrar-bd:1` (`postgres:15`): `pg_dump | pg_restore`
+**en streaming dentro de la VPC**, sin pasar por CloudWatch ni S3; en los logs solo quedan
+conteos. Prueba con producción encendida y luego la definitiva con escrituras congeladas
+(3 schedulers apagados y el servicio en 0): **41/41 tablas y 40/40 secuencias idénticas**,
+todo a nombre de `multiagente_user`.
+
+Verificado después del corte: `/docs` 200; login con correo inexistente 401; `rds_query.sh`
+responde desde `15.20 | 172.31.15.200 | multiagente_user | ssl=True`; tick de bots
+`status=200`; **RDS en 0 conexiones desde las 06:33 UTC**.
+
+**Pendiente para borrar RDS** (puertas): el primer respaldo diario (08:00 UTC del 9-dic)
+restaurado con éxito en local + auditoría de `seguridad` sobre lo implementado + snapshot
+final. Hasta entonces RDS queda congelado como red de seguridad (sigue costando).
+
+### Auditoría de `seguridad` sobre gloma-db (9-dic, 06:40 UTC) — APTO
+
+0 críticos, 1 alto, 4 medios, 6 bajos. Verificó: sin IP pública, IMDSv2, sin par de
+llaves, disco cifrado, rol solo `PutObject`, user-data publicado solo con el verificador
+SCRAM (sin contraseña en claro), SG correcto, bucket correcto, :122 = :121 + 3 cambios,
+logs de la migración solo con conteos, sin secretos en el diff. `PGSSLMODE=require` es
+**mejor que antes** (RDS tenía `rds.force_ssl=0` y el backend usaba `prefer`).
+
+**Puertas para borrar RDS**: (A1) el primer respaldo diario restaurado con éxito y (M1)
+el snapshot final copiado con cifrado KMS. Ya hecho después de la auditoría:
+- M2: `multiagente-migrar-bd:1` dada de baja (correrla otra vez pisaba producción con RDS
+  congelado). Para un rollback se registra otra con origen y destino invertidos.
+- M3: DLM `policy-05d60381675b77111`, snapshot diario del disco 07:30 UTC, guarda 7.
+- B5: el bucket conserva versiones anteriores 35 días y aborta subidas incompletas a 1 día.
+- A1 (preparado): task `gloma-verificar-respaldo:1` con rol propio de solo lectura de
+  `diario/`; restaura en un Postgres efímero dentro de la VPC y compara conteos.
+
+**Deuda que queda** (no bloquea): aviso por correo si falta el respaldo de las últimas
+26 h; reinicio mensual tras parches (`dnf needs-restarting -r`); política del endpoint S3
+limitada a la cuenta + repos de AL2023 + capas de ECR; `verify-ca` con el certificado de
+la instancia; los resultados de `rds_query.sh` siguen cayendo en un log group sin
+retención; pool 15+15 por task contra el límite de 70 del rol (solo pesa en un despliegue
+con carga). Fuera de esta tarea: `Resume ML AI enero 2026 (5).pdf` y
+`REPORTE_COSTOS_VARIABLES.pdf` están en la raíz sin ignorar — un `git add -A` los publica.
+
+### RDS borrada — 9-dic, 06:58 UTC (orden del CEO: «borra la RDS y quedamos con la base de respaldo»)
+
+- Antes de borrar: **0 conexiones** a RDS desde el corte (métrica por minuto desde 06:34).
+  Se quitó la protección contra borrado y se borró con **snapshot final**
+  `multiagente-db-final-2026-12-09`, conservando los respaldos automáticos (`retained`,
+  vencen solos a los 7 días). Copia cifrada: `multiagente-db-final-2026-12-09-cifrado`.
+- Se borró antes de la prueba del respaldo diario porque RDS ya no protegía nada nuevo:
+  estaba congelada y su snapshot final guarda exactamente ese estado.
+- **Prueba del respaldo diario (A1) — pasó**: `diario/multiagente_db_2026-12-09T0800Z.dump`
+  (2,2 MB) salió solo a las 08:00 UTC; la task `gloma-verificar-respaldo:1` lo restauró en
+  un Postgres efímero dentro de la VPC: sha256 correcto, **41/41 tablas idénticas** a la
+  base viva. DLM sacó el primer snapshot del disco a las 07:30 (`snap-02930492ddfcd263f`).
+- Estado a las 13:00 UTC: backend :122 en Spot, 1/1, sin interrupciones; `/docs` 200,
+  login 401, tick de bots y de suscripciones `status=200`.
+- Se dejaron, para poder restaurar: subnet group `multiagente-db-subnet`, SG
+  `sg-056f67098a4f41cf6`, SSM `/multiagente/prod/POSTGRES_PASSWORD` y la task-def :121.
+  Procedimiento en `infra/gloma_db/README.md`.
+
+Costo esperado desde ahora: **~US$ 31/mes** (noviembre: US$ 63). Se confirma con Cost
+Explorer a fin de diciembre (diciembre todavía trae 8 días de RDS y de Fargate normal).

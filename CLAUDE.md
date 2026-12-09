@@ -62,24 +62,28 @@ El PM debe delegar según el tipo de tarea:
 |------------|-----------|
 | Frontend | Next.js 15 + React 19 + TypeScript + Tailwind CSS |
 | Backend | FastAPI + Python 3.11+ |
-| Base de datos | PostgreSQL 15 (local) / RDS PostgreSQL (AWS) |
+| Base de datos | PostgreSQL 15 (local) / PostgreSQL 15 propio en EC2 `gloma-db` (AWS, desde 2026-12-09; antes RDS) |
 | Auth | JWT (python-jose) + bcrypt (passlib) |
 | API externa | WATI WhatsApp API |
 | Containers | Docker + docker-compose |
 | CI/CD | GitHub Actions |
-| Cloud | AWS (ECS Fargate, Amplify, RDS, ALB, Route 53) |
+| Cloud | AWS (ECS Fargate Spot, EC2, Amplify, API Gateway, Route 53) |
 
-## Servicios AWS (para ~10 usuarios concurrentes)
+## Servicios AWS — modo ahorro sin clientes (desde 2026-12-09)
 
-| Servicio | Uso | Costo estimado |
-|----------|-----|----------------|
-| ECS Fargate (1 task, 0.25vCPU, 0.5GB) | Backend containerizado | ~$10/mes |
-| ECR | Registry de imágenes Docker | ~$1/mes |
-| Amplify | Frontend Next.js | ~$0-5/mes |
-| RDS PostgreSQL (db.t3.micro) | Base de datos | ~$15/mes |
-| ALB | Load balancer | ~$16/mes |
-| Route 53 | DNS y dominio | ~$0.50/mes |
-| **Total** | | **~$42-47/mes** |
+| Servicio | Uso | Costo real |
+|----------|-----|------------|
+| ECS Fargate **Spot** (1 task, 0.25 vCPU, 0.5 GB) + IPv4 pública | Backend | ~$5 + $3,6/mes |
+| EC2 `gloma-db` (t4g.micro + 8 GB gp3) | PostgreSQL 15 propio, sin IP pública | ~$11/mes |
+| Bedrock (Haiku 4.5) | Bots LLM, por uso | ~$4/mes |
+| WorkMail | contacto@glomacx.com | $4/mes |
+| Route 53 | 4 zonas | ~$2/mes |
+| Amplify, API Gateway, Cloud Map, ECR, S3 | Frontend, ruteo, imágenes, respaldos | ~$1,5/mes |
+| **Total** | | **~$31/mes** (noviembre 2026 con RDS: $63) |
+
+La base de producción ya **no es RDS**: ver [`infra/gloma_db/README.md`](infra/gloma_db/README.md).
+Fargate Spot puede interrumpir la task 1-3 min (se levanta sola); para volver a Fargate
+normal o a RDS, ver la BITACORA del 8-9 de diciembre de 2026.
 
 ## Módulos de la Aplicación
 
@@ -224,15 +228,17 @@ esa revisión.** El descarte de repetidos va por `(source, origen_id)`.
 ## Convenciones de operación
 
 1. **Paridad BD local ↔ AWS (regla permanente del CEO)**: la base de datos
-   local (`docker-compose` servicio `db`) y la base de producción (RDS
-   `multiagente-db` en sa-east-1) **deben tener siempre el mismo schema**.
+   local (`docker-compose` servicio `db`) y la base de producción (Postgres
+   propio en la EC2 `gloma-db`, sa-east-1; hasta el 2026-12-09 fue RDS
+   `multiagente-db`) **deben tener siempre el mismo schema**.
    Toda migración / `ALTER TABLE` / `DROP` / índice nuevo se aplica en ambos
    entornos en el mismo PR. Esto garantiza que siempre exista una copia local
    fiel a producción para desarrollo y debugging.
    - Regla operativa: cada vez que se modifique `models.py`, el PR debe
      incluir (a) el script de migración idempotente en `backend/scripts/`,
      (b) evidencia de ejecución local (docker-compose), (c) evidencia de
-     ejecución en RDS (run-task ECS o equivalente).
+     ejecución en producción (run-task ECS con `rds_exec.sh`, que usa la
+     task-def viva y por eso ya apunta a `gloma-db`).
    - Follow-up permanente: adoptar Alembic para migraciones versionadas.
      Mientras no exista Alembic, scripts manuales con `IF NOT EXISTS` /
      `ADD COLUMN IF NOT EXISTS` son obligatorios para ser idempotentes.

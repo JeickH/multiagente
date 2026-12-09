@@ -117,3 +117,14 @@ backend/scripts/respaldo_mascotas_dump.py
 
 #content_machine_gloma
 ventas/
+
+# Volcados de base de datos: traen datos de terceros y el repo es público
+# (revisión de seguridad del 2026-12-09). El esquema documentado sí se versiona.
+*.dump
+*.sql
+*.sql.gz
+*.backup
+!documentacion_bd/esquema.sql
+
+# Documentos personales y reportes sueltos en la raíz: viven solo en el equipo del CEO
+/*.pdf
