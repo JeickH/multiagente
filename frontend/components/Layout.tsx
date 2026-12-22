@@ -29,7 +29,7 @@ export default function Layout({ children, variant = 'centered' }: LayoutProps) 
   const esApp = variant === 'app';
   return (
     <div
-      className={`flex bg-gloma-cream ${
+      className={`app-shell flex bg-gloma-cream ${
         esApp ? 'h-screen overflow-hidden' : 'min-h-screen'
       }`}
     >

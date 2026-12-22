@@ -54,6 +54,8 @@ export async function authedFetch<T = unknown>(
     try {
       const body = await res.json();
       if (body && typeof body.detail === 'string') detail = body.detail;
+      // Algunos errores traen datos además del texto: {detail: {mensaje, …}}.
+      else if (body?.detail && typeof body.detail.mensaje === 'string') detail = body.detail.mensaje;
     } catch {
       /* no-op: respuesta no-JSON */
     }

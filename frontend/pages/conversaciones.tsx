@@ -273,7 +273,7 @@ export default function Conversaciones() {
 
   return (
     <Layout variant="fullscreen">
-      <div className="flex-1 p-6 lg:p-8" style={{ backgroundColor: '#FAFAF8' }}>
+      <div className="flex-1 p-6 lg:p-8 bg-gloma-cream">
         {/* ===== Encabezado ===== */}
         <div className="flex flex-wrap items-start justify-between gap-3 mb-1">
           <div>
@@ -358,7 +358,7 @@ export default function Conversaciones() {
 
         <div className="flex flex-col gap-2">
           {hilos.map((h) => (
-            <div key={h.hilo_id} className="rounded-xl border bg-white" style={{ borderColor: '#E5E7EB' }}>
+            <div key={h.hilo_id} className="rounded-xl border border-gray-200 bg-white">
               <button
                 type="button"
                 onClick={() => void alternar(h)}

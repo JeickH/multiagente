@@ -1,9 +1,11 @@
 import logging
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from .database import Base, engine
-from .routers import auth, usuario, mensajes, campanas, bots, teams, meta_webhook, internal, landing, contacts, templates, campaigns, twilio_webhook, citas, instagram, mascotas, pagos, supervision, agendamientos, pedidos, demo, admin_demos
+from .errores import validacion_sin_eco
+from .routers import auth, usuario, mensajes, campanas, bots, teams, meta_webhook, internal, landing, contacts, templates, campaigns, twilio_webhook, citas, instagram, mascotas, pagos, supervision, agendamientos, pedidos, demo, admin_demos, meta_ads, reportes_semanales
 
 # #255: los logs de la app (p. ej. `llm_decision ...` del motor de bots) van a
 # nivel INFO. Sin esto el root logger queda en WARNING y las decisiones del
@@ -16,6 +18,8 @@ logging.basicConfig(
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Multiagente API", version="1.0.0")
+
+app.add_exception_handler(RequestValidationError, validacion_sin_eco)
 
 
 @app.on_event("startup")
@@ -64,3 +68,5 @@ app.include_router(agendamientos.router)
 app.include_router(pedidos.router)
 app.include_router(demo.router)
 app.include_router(admin_demos.router)
+app.include_router(meta_ads.router)
+app.include_router(reportes_semanales.router)

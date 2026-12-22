@@ -3289,3 +3289,231 @@ class BotRecordatorio(Base):
         )
 
     __str__ = __repr__
+
+
+# ===== Métricas de anuncios de Meta (Marketing API) =====
+# Por ahora solo la cuenta de Gloma (`require_gloma_account`). Un team conecta
+# UNA cuenta publicitaria; el cron trae cada día las métricas por anuncio de
+# los últimos días (Meta las sigue ajustando un par de días) y las guarda.
+#
+# Todos los DEFAULT van como `server_default` y no solo en Python, por el
+# gotcha de `create_all()` del 17-sep-2026: si el arranque crea la tabla antes
+# que la migración, la tabla nace con los DEFAULT que diga este archivo.
+
+
+class MetaAdsConexion(Base):
+    """Cuenta publicitaria de Meta conectada a un team."""
+    __tablename__ = "meta_ads_conexiones"
+    id = Column(Integer, primary_key=True, index=True)
+    team_id = Column(
+        Integer, ForeignKey("teams.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    # Solo los dígitos, sin el prefijo `act_`.
+    ad_account_id = Column(String(32), nullable=False)
+    nombre_cuenta = Column(String(255), nullable=True)
+    moneda = Column(String(8), nullable=True)
+    # Ciphertext Fernet del token con permiso `ads_read`. Secreto de tenant:
+    # NUNCA en un schema de salida ni en logs (reglas de seguridad #1/#2/#3).
+    encrypted_access_token = Column(Text, nullable=False)
+    api_version = Column(String(16), nullable=False, default="v22.0", server_default="v22.0")
+    activo = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    # El token trae `ads_management` (verificado con /me/permissions al
+    # guardar). Sin esto, la conexión solo lee: las acciones se rechazan.
+    permite_escritura = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    ultima_sincronizacion_at = Column(DateTime, nullable=True)
+    # Mensaje genérico para la pantalla; el detalle va al log del servidor.
+    ultimo_error = Column(String(255), nullable=True)
+    registrada_por_user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, server_default=func.now())
+    updated_at = Column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False, server_default=func.now(),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<MetaAdsConexion id={self.id} team_id={self.team_id} "
+            f"ad_account_id={self.ad_account_id} activo={self.activo} "
+            f"encrypted_access_token=<REDACTED>>"
+        )
+
+    __str__ = __repr__
+
+
+class MetaAdsMetricaDiaria(Base):
+    """Lo que hizo un anuncio en un día (zona horaria de la cuenta publicitaria)."""
+    __tablename__ = "meta_ads_metricas_diarias"
+    id = Column(Integer, primary_key=True, index=True)
+    conexion_id = Column(
+        Integer, ForeignKey("meta_ads_conexiones.id", ondelete="CASCADE"), nullable=False
+    )
+    fecha = Column(Date, nullable=False)
+    campaign_id = Column(String(32), nullable=False)
+    campaign_name = Column(String(255), nullable=True)
+    adset_id = Column(String(32), nullable=True)
+    adset_name = Column(String(255), nullable=True)
+    ad_id = Column(String(32), nullable=False)
+    ad_name = Column(String(255), nullable=True)
+    impresiones = Column(Integer, nullable=False, default=0, server_default="0")
+    alcance = Column(Integer, nullable=False, default=0, server_default="0")
+    clics = Column(Integer, nullable=False, default=0, server_default="0")
+    clics_enlace = Column(Integer, nullable=False, default=0, server_default="0")
+    # Gasto en la moneda de la cuenta, con 2 decimales como lo da Meta.
+    gasto = Column(Numeric(14, 2), nullable=False, default=0, server_default="0")
+    # Conversaciones de mensajería iniciadas (Click-to-WhatsApp): lo que más le
+    # importa a una cuenta que vende por chat.
+    conversaciones = Column(Integer, nullable=False, default=0, server_default="0")
+    # `actions` completo de Meta, por si mañana se quiere otra métrica sin
+    # volver a pedir el histórico.
+    acciones = Column(JSONB, nullable=False, default=list, server_default="[]")
+    actualizado_at = Column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False, server_default=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint("conexion_id", "fecha", "ad_id", name="uq_meta_ads_metrica_dia_ad"),
+        Index("ix_meta_ads_metricas_conexion_fecha", "conexion_id", "fecha"),
+    )
+
+
+class MetaAdsObjeto(Base):
+    """Caché de la estructura de la cuenta publicitaria: campañas, conjuntos y
+    anuncios con su estado y presupuesto. La refresca la sincronización; la
+    pantalla de acciones lee de aquí. No es la fuente de verdad: antes de
+    escribir en Meta se vuelve a leer el objeto en vivo.
+    """
+    __tablename__ = "meta_ads_objetos"
+    id = Column(Integer, primary_key=True, index=True)
+    conexion_id = Column(
+        Integer, ForeignKey("meta_ads_conexiones.id", ondelete="CASCADE"), nullable=False
+    )
+    nivel = Column(String(16), nullable=False)          # campaign | adset | ad
+    objeto_id = Column(String(40), nullable=False)
+    padre_id = Column(String(40), nullable=True)        # adset → campaign, ad → adset
+    nombre = Column(String(255), nullable=True)
+    estado = Column(String(24), nullable=True)          # status que se puede cambiar
+    estado_efectivo = Column(String(40), nullable=True) # effective_status de Meta
+    # En la unidad mínima de Meta (offset de la moneda), nunca en float.
+    presupuesto_diario = Column(BigInteger, nullable=True)
+    presupuesto_total = Column(BigInteger, nullable=True)
+    # Sembrado por `scripts/ejemplo_meta_ads.py`: las acciones sobre él se
+    # simulan y nunca llaman a Meta. Solo existe en local.
+    es_ejemplo = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    actualizado_at = Column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False, server_default=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint("conexion_id", "nivel", "objeto_id", name="uq_meta_ads_objeto"),
+        CheckConstraint("nivel IN ('campaign', 'adset', 'ad')", name="ck_meta_ads_objeto_nivel"),
+    )
+
+
+META_ADS_ACCION_RESULTADOS = ("pendiente", "ok", "error", "desconocido", "simulado")
+
+
+class MetaAdsAccion(Base):
+    """Bitácora de cada cambio pedido desde Gloma sobre los anuncios de Meta.
+
+    Nace `pendiente` (commit propio ANTES de llamar a Meta) y se cierra una sola
+    vez en ok | error | desconocido | simulado. `despues` es lo que Meta
+    devuelve al releer el objeto, no lo que se pidió. Las FK van SET NULL y hay
+    copia del correo y de la cuenta publicitaria: borrar una conexión o un
+    usuario no borra la auditoría. En Postgres un trigger impide borrar filas y
+    modificar las ya cerradas (ver la migración).
+    """
+    __tablename__ = "meta_ads_acciones"
+    id = Column(Integer, primary_key=True, index=True)
+    conexion_id = Column(
+        Integer, ForeignKey("meta_ads_conexiones.id", ondelete="SET NULL"), nullable=True
+    )
+    team_id = Column(Integer, ForeignKey("teams.id", ondelete="SET NULL"), nullable=True)
+    ad_account_id = Column(String(32), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    user_correo = Column(String(255), nullable=True)
+    nivel = Column(String(16), nullable=False)
+    objeto_id = Column(String(40), nullable=False)
+    objeto_nombre = Column(String(255), nullable=True)
+    accion = Column(String(24), nullable=False)          # activar | pausar | archivar | presupuesto
+    antes = Column(JSONB, nullable=True)
+    solicitado = Column(JSONB, nullable=True)
+    despues = Column(JSONB, nullable=True)
+    resultado = Column(String(16), nullable=False, default="pendiente", server_default="pendiente")
+    error = Column(String(255), nullable=True)
+    idempotency_key = Column(String(64), nullable=False)
+    ip = Column(String(64), nullable=True)
+    user_agent = Column(String(255), nullable=True)
+    creado_at = Column(DateTime, default=datetime.utcnow, nullable=False, server_default=func.now())
+    cerrado_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("conexion_id", "idempotency_key", name="uq_meta_ads_accion_idem"),
+        CheckConstraint(
+            "resultado IN ('pendiente', 'ok', 'error', 'desconocido', 'simulado')",
+            name="ck_meta_ads_accion_resultado",
+        ),
+        Index("ix_meta_ads_acciones_conexion_creado", "conexion_id", "creado_at"),
+        Index("ix_meta_ads_acciones_objeto", "conexion_id", "objeto_id", "creado_at"),
+    )
+
+
+# ===== Reporte semanal de conversaciones =====
+# Una fila por cuenta (team) y semana (lunes a domingo, hora Colombia). Es a la
+# vez la cola y el resultado: nace `pendiente`, el cron la toma (con
+# `FOR UPDATE SKIP LOCKED`), calcula y la deja `listo` con el reporte en
+# `datos`, o `error` tras `MAX_INTENTOS` fallidos.
+REPORTE_PENDIENTE = "pendiente"
+REPORTE_LISTO = "listo"
+REPORTE_ERROR = "error"
+# `automatico` lo arma el cron desde la base; `manual` es un reporte hecho
+# aparte (p. ej. los de Belfort para Arranquemos Pues) que se sube como HTML.
+# Los manuales no cubren necesariamente una semana exacta: `semana_inicio` y
+# `semana_fin` son entonces el periodo que cubren.
+REPORTE_ORIGEN_AUTOMATICO = "automatico"
+REPORTE_ORIGEN_MANUAL = "manual"
+
+
+class ReporteSemanalConversaciones(Base):
+    __tablename__ = "reportes_semanales_conversaciones"
+    id = Column(Integer, primary_key=True, index=True)
+    team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
+    semana_inicio = Column(Date, nullable=False)  # lunes
+    semana_fin = Column(Date, nullable=False)     # domingo
+    estado = Column(
+        String(16), nullable=False, default=REPORTE_PENDIENTE, server_default=REPORTE_PENDIENTE
+    )
+    intentos = Column(Integer, nullable=False, default=0, server_default="0")
+    datos = Column(JSONB, nullable=True)
+    error = Column(String(255), nullable=True)
+    origen = Column(
+        String(16), nullable=False,
+        default=REPORTE_ORIGEN_AUTOMATICO, server_default=REPORTE_ORIGEN_AUTOMATICO,
+    )
+    titulo = Column(String(200), nullable=True)
+    # Solo los manuales. Se muestra en un iframe aislado (sandbox sin
+    # same-origin): ese HTML nunca corre con la sesión de la app.
+    html = Column(Text, nullable=True)
+    creado_at = Column(DateTime, default=datetime.utcnow, nullable=False, server_default=func.now())
+    generado_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        # Una semana automática por cuenta; los manuales pueden repetir fecha
+        # (hay tres de Arranquemos que empiezan el 19-oct).
+        Index(
+            "uq_reporte_semanal_team_semana", "team_id", "semana_inicio", unique=True,
+            postgresql_where=text("origen = 'automatico'"),
+            sqlite_where=text("origen = 'automatico'"),
+        ),
+        CheckConstraint(
+            "estado IN ('pendiente', 'listo', 'error')",
+            name="ck_reporte_semanal_estado",
+        ),
+        CheckConstraint(
+            "origen IN ('automatico', 'manual')", name="ck_reporte_semanal_origen",
+        ),
+        Index("ix_reportes_semanales_estado", "estado"),
+    )

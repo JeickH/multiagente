@@ -88,9 +88,16 @@ def lambda_handler(event, context):  # noqa: ARG001 - firma de Lambda
         raise
 
     try:
-        procesadas = json.loads(cuerpo).get("processed")
+        datos = json.loads(cuerpo)
+        procesadas = datos.get("processed")
+        # Los ticks de reportes (meta-ads, reportes-semanales) devuelven
+        # conteos propios y un `mensaje` como "sin anuncios por actualizar".
+        mensaje = datos.get("mensaje")
     except (ValueError, AttributeError):
-        procesadas = None
+        procesadas, mensaje = None, None
 
-    logger.info("tick ok status=%s processed=%s", status, procesadas)
-    return {"status": status, "processed": procesadas}
+    if mensaje:
+        logger.info("tick ok status=%s processed=%s mensaje=%s", status, procesadas, mensaje)
+    else:
+        logger.info("tick ok status=%s processed=%s", status, procesadas)
+    return {"status": status, "processed": procesadas, "mensaje": mensaje}

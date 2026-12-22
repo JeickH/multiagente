@@ -40,3 +40,25 @@ export function guardarNumero(clave: string, valor: number): void {
     // no-op: si no se puede guardar, la preferencia dura lo que la pestaña.
   }
 }
+
+/** Lee un sí/no guardado (p. ej. si el menú lateral está contraído). */
+export function leerBooleano(clave: string, porDefecto: boolean): boolean {
+  if (typeof window === 'undefined') return porDefecto;
+  try {
+    const crudo = window.localStorage.getItem(PREFIJO + clave);
+    if (crudo === '1') return true;
+    if (crudo === '0') return false;
+    return porDefecto;
+  } catch {
+    return porDefecto;
+  }
+}
+
+export function guardarBooleano(clave: string, valor: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PREFIJO + clave, valor ? '1' : '0');
+  } catch {
+    // no-op: igual que `guardarNumero`.
+  }
+}

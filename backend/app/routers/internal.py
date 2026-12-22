@@ -18,13 +18,13 @@ from datetime import datetime
 import threading
 import time
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from .. import models
 from ..database import SessionLocal
 from ..dependencies import get_db
-from ..services import bot_runner, campaign_sender, limpieza_demos
+from ..services import bot_runner, campaign_sender, limpieza_demos, meta_ads, reporte_conversaciones
 from ..services import suscripciones as svc_suscripciones
 
 logger = logging.getLogger(__name__)
@@ -182,3 +182,56 @@ def campaigns_tick(
     except Exception:
         logger.exception("campaigns_tick falló")
         raise HTTPException(status_code=500, detail="tick failed")
+
+
+def _correr_tick_reportes(limite: int) -> None:
+    db = SessionLocal()
+    try:
+        logger.info("reportes semanales tick: %s", reporte_conversaciones.tick(db, limite=limite))
+    except Exception:
+        logger.exception("reportes_semanales_tick falló")
+    finally:
+        db.close()
+
+
+@router.post("/reportes-semanales/tick", status_code=202)
+def reportes_semanales_tick(
+    background: BackgroundTasks,
+    _: None = Depends(_require_internal_key),
+    limit: int = Query(5, ge=1, le=50),
+):
+    """Los lunes encola la semana que cerró y genera los reportes pendientes.
+
+    Cada hora alcanza: un reporte se pide una vez por semana. Responde 202 y
+    trabaja después de responder (API Gateway corta a los 30 s); el resultado
+    queda en el log del backend, sin PII.
+    """
+    background.add_task(_correr_tick_reportes, limit)
+    return {"aceptado": True, "mensaje": "reportes semanales en curso; ver log del backend"}
+
+
+def _correr_tick_meta_ads() -> None:
+    db = SessionLocal()
+    try:
+        meta_ads.tick(db)
+    except Exception:
+        logger.exception("meta_ads_tick falló")
+    finally:
+        db.close()
+
+
+@router.post("/meta-ads/tick", status_code=202)
+def meta_ads_tick(
+    background: BackgroundTasks,
+    _: None = Depends(_require_internal_key),
+):
+    """Guarda el día anterior de todas las cuentas publicitarias (cron de las
+    2:00 a. m., hora Colombia).
+
+    Responde 202 de una y trabaja DESPUÉS de responder: con varias cuentas, la
+    sincronización pasa de los 30 s con que API Gateway corta la petición. El
+    resultado (incluido «sin anuncios por actualizar») queda en el log del
+    backend, línea `meta ads tick: terminó …`.
+    """
+    background.add_task(_correr_tick_meta_ads)
+    return {"aceptado": True, "mensaje": "sincronización de anuncios en curso; ver log del backend"}

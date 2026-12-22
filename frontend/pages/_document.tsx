@@ -1,9 +1,13 @@
 import { Html, Head, Main, NextScript } from 'next/document';
+import { SCRIPT_TEMA } from '../lib/tema';
 
 export default function Document() {
   return (
     <Html lang="es">
       <Head>
+        {/* Tema claro/oscuro antes del primer pintado (ver `lib/tema.ts`). Es
+            texto fijo nuestro, sin datos del usuario. */}
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA }} />
         {/* Iconos de marca (generados desde identidad_gloma/logo_blancotrans).
             El logo es blanco sobre transparente, así que va montado sobre una
             placa Deep Forest: sin ella desaparecería en las pestañas claras.

@@ -1,0 +1,199 @@
+/* ==========================================================================
+   Tema de la app privada: colores de los gráficos y tema oscuro.
+
+   Por qué así y no con `dark:` de Tailwind: los colores están escritos ~2.000
+   veces en las pantallas (`bg-white`, `text-gloma-brown`…). Ponerle `dark:` a
+   cada uno es tocar todas las páginas. En cambio, el tema oscuro es una capa
+   que re-pinta esas mismas clases cuando `<html data-tema="oscuro">`.
+
+   Alcance: solo dentro de `.app-shell` (el `Layout` de las pantallas con
+   sesión). La landing, /demo y el login tienen su propio diseño y no se tocan.
+
+   La preferencia la guarda `lib/tema.ts` (claro | oscuro | sistema) y un script
+   en `_document.tsx` la aplica antes de pintar, para que no parpadee.
+
+   Una clase nueva de color que quede mal en oscuro se agrega aquí abajo, en
+   su bloque. Los estilos en línea (`style={{…}}`) no los alcanza esta capa.
+   ========================================================================== */
+
+/* ---- Gráficos (reporte semanal): variables por rol ------------------------
+   Validadas con el chequeo de daltonismo del skill de visualización:
+   bot/asesora pasan en los dos temas (ΔE CVD ≥ 10, contraste ≥ 3:1). */
+.app-shell {
+  --viz-superficie: #ffffff;
+  --viz-borde: #cfe9e5;
+  --viz-pista: #eef5f4;
+  --viz-tinta: #0f2f2a;
+  --viz-tinta-2: #4a7a72;
+  --serie-bot: #00897b;
+  --serie-asesora: #e0712c;
+  --seq-1: #cdebe7;
+  --seq-2: #9fd8d0;
+  --seq-3: #6cc2b7;
+  --seq-4: #3aa99b;
+  --seq-5: #00897b;
+  --seq-6: #00594f;
+  --estado-bueno: #1b7f3b;
+  --estado-malo: #d92d20;
+  --txt-bueno: #1b7f3b;
+  --txt-malo: #b42318;
+  --alerta-bueno-bg: #e8f6ec;
+  --alerta-bueno-borde: #b7e3c3;
+  --alerta-malo-bg: #fdecea;
+  --alerta-malo-borde: #f5c2bc;
+  --alerta-aviso-bg: #fef6e4;
+  --alerta-aviso-borde: #f3d79a;
+}
+
+.viz-tarjeta { background: var(--viz-superficie); border: 1px solid var(--viz-borde); }
+.viz-tinta { color: var(--viz-tinta); }
+.viz-tinta-2 { color: var(--viz-tinta-2); }
+.viz-pista { background: var(--viz-pista); }
+.viz-divisor > * + * { border-color: var(--viz-borde); }
+.viz-txt-bueno { color: var(--txt-bueno); }
+.viz-txt-malo { color: var(--txt-malo); }
+.viz-alerta { color: var(--viz-tinta); border: 1px solid var(--viz-borde); background: var(--viz-superficie); }
+.viz-alerta-bueno { background: var(--alerta-bueno-bg); border-color: var(--alerta-bueno-borde); }
+.viz-alerta-malo { background: var(--alerta-malo-bg); border-color: var(--alerta-malo-borde); }
+.viz-alerta-aviso { background: var(--alerta-aviso-bg); border-color: var(--alerta-aviso-borde); }
+.viz-chip { background: var(--viz-superficie); color: var(--viz-tinta); border: 1px solid var(--viz-borde); }
+
+/* ==========================================================================
+   Tema oscuro
+   ========================================================================== */
+html[data-tema='oscuro'] { color-scheme: dark; }
+html[data-tema='oscuro'] body { background: #0e1615; }
+
+html[data-tema='oscuro'] .app-shell {
+  /* paleta base */
+  --o-fondo: #0e1615;
+  --o-superficie: #16211f;
+  --o-superficie-2: #1c2a27;
+  --o-borde: #2a3b37;
+  --o-tinta: #e6efee;
+  --o-tinta-2: #9db5b0;
+  --o-tinta-3: #7f9893;
+  --o-primario: #1f7a6c;
+  --o-primario-hover: #258a7a;
+
+  /* gráficos: su propio juego, no un "invertir" del claro */
+  --viz-superficie: #16211f;
+  --viz-borde: #2a3b37;
+  --viz-pista: #22302d;
+  --viz-tinta: #e6efee;
+  --viz-tinta-2: #9db5b0;
+  --serie-bot: #14a08e;
+  --serie-asesora: #d9692b;
+  --seq-1: #1f3b37;
+  --seq-2: #245850;
+  --seq-3: #2a766a;
+  --seq-4: #2f9383;
+  --seq-5: #3ab09e;
+  --seq-6: #6fd3c3;
+  --estado-bueno: #3fb868;
+  --estado-malo: #f0645a;
+  --txt-bueno: #6cd48c;
+  --txt-malo: #ff8a7a;
+  --alerta-bueno-bg: rgba(63, 184, 104, 0.12);
+  --alerta-bueno-borde: rgba(63, 184, 104, 0.35);
+  --alerta-malo-bg: rgba(240, 100, 90, 0.12);
+  --alerta-malo-borde: rgba(240, 100, 90, 0.35);
+  --alerta-aviso-bg: rgba(234, 170, 50, 0.12);
+  --alerta-aviso-borde: rgba(234, 170, 50, 0.35);
+
+  background-color: var(--o-fondo);
+  color: var(--o-tinta);
+}
+
+/* ---- Fondos ---- */
+html[data-tema='oscuro'] .app-shell .bg-gloma-cream { background-color: var(--o-fondo); }
+html[data-tema='oscuro'] .app-shell .bg-white,
+html[data-tema='oscuro'] .app-shell .bg-gray-50 { background-color: var(--o-superficie); }
+html[data-tema='oscuro'] .app-shell .bg-gloma-rose-soft,
+html[data-tema='oscuro'] .app-shell .bg-gloma-soft-mint,
+html[data-tema='oscuro'] .app-shell .bg-gray-100,
+html[data-tema='oscuro'] .app-shell .bg-gloma-brown-light\/10 { background-color: var(--o-superficie-2); }
+html[data-tema='oscuro'] .app-shell .bg-gloma-rose-soft\/30,
+html[data-tema='oscuro'] .app-shell .bg-gloma-rose-soft\/40,
+html[data-tema='oscuro'] .app-shell .bg-gloma-rose-soft\/50,
+html[data-tema='oscuro'] .app-shell .bg-gloma-rose-soft\/60,
+html[data-tema='oscuro'] .app-shell .bg-gloma-brown-light\/15,
+html[data-tema='oscuro'] .app-shell .bg-gloma-brown-light\/20 { background-color: var(--o-superficie-2); }
+html[data-tema='oscuro'] .app-shell .bg-gloma-cream\/50,
+html[data-tema='oscuro'] .app-shell .bg-gloma-cream\/60 { background-color: var(--o-fondo); }
+html[data-tema='oscuro'] .app-shell .bg-gloma-mint\/10,
+html[data-tema='oscuro'] .app-shell .bg-gloma-mint\/15,
+html[data-tema='oscuro'] .app-shell .bg-gloma-mint\/20,
+html[data-tema='oscuro'] .app-shell .bg-gloma-mint\/30 { background-color: rgba(77, 182, 172, 0.14); }
+html[data-tema='oscuro'] .app-shell .bg-gloma-brown { background-color: var(--o-primario); }
+html[data-tema='oscuro'] .app-shell .hover\:bg-gloma-brown-dark:hover { background-color: var(--o-primario-hover); }
+html[data-tema='oscuro'] .app-shell .hover\:bg-gloma-rose-soft:hover,
+html[data-tema='oscuro'] .app-shell .hover\:bg-gray-50:hover,
+html[data-tema='oscuro'] .app-shell .hover\:bg-gloma-cream:hover,
+html[data-tema='oscuro'] .app-shell .hover\:bg-gloma-rose-soft\/30:hover { background-color: #22302d; }
+
+/* Fondos de estado: tinte translúcido en vez del pastel claro */
+html[data-tema='oscuro'] .app-shell .bg-red-50 { background-color: rgba(240, 100, 90, 0.12); }
+html[data-tema='oscuro'] .app-shell .bg-amber-50,
+html[data-tema='oscuro'] .app-shell .bg-amber-100,
+html[data-tema='oscuro'] .app-shell .bg-yellow-50 { background-color: rgba(234, 170, 50, 0.14); }
+html[data-tema='oscuro'] .app-shell .bg-emerald-50,
+html[data-tema='oscuro'] .app-shell .bg-green-50 { background-color: rgba(63, 184, 104, 0.12); }
+html[data-tema='oscuro'] .app-shell .bg-blue-50 { background-color: rgba(90, 150, 240, 0.12); }
+
+/* ---- Texto ---- */
+html[data-tema='oscuro'] .app-shell .text-gloma-brown,
+html[data-tema='oscuro'] .app-shell .text-gloma-brown-dark,
+html[data-tema='oscuro'] .app-shell .text-gloma-brown-darker,
+html[data-tema='oscuro'] .app-shell .text-gloma-forest,
+html[data-tema='oscuro'] .app-shell .text-gray-900,
+html[data-tema='oscuro'] .app-shell .text-gray-800,
+html[data-tema='oscuro'] .app-shell .text-gray-700,
+html[data-tema='oscuro'] .app-shell .hover\:text-gloma-brown:hover,
+html[data-tema='oscuro'] .app-shell .hover\:text-gloma-brown-dark:hover { color: var(--o-tinta); }
+html[data-tema='oscuro'] .app-shell .text-gloma-brown-light,
+html[data-tema='oscuro'] .app-shell .text-gray-600,
+html[data-tema='oscuro'] .app-shell .text-gray-500 { color: var(--o-tinta-2); }
+html[data-tema='oscuro'] .app-shell .text-gray-400 { color: var(--o-tinta-3); }
+html[data-tema='oscuro'] .app-shell .text-red-600,
+html[data-tema='oscuro'] .app-shell .text-red-700,
+html[data-tema='oscuro'] .app-shell .text-red-800 { color: #ff8a7a; }
+html[data-tema='oscuro'] .app-shell .text-amber-700,
+html[data-tema='oscuro'] .app-shell .text-amber-800,
+html[data-tema='oscuro'] .app-shell .text-amber-900 { color: #f2c46d; }
+html[data-tema='oscuro'] .app-shell .text-emerald-700,
+html[data-tema='oscuro'] .app-shell .text-green-700 { color: #6cd48c; }
+html[data-tema='oscuro'] .app-shell .text-blue-600,
+html[data-tema='oscuro'] .app-shell .text-blue-700,
+html[data-tema='oscuro'] .app-shell .text-blue-800,
+html[data-tema='oscuro'] .app-shell .text-indigo-700 { color: #8fb8ff; }
+html[data-tema='oscuro'] .app-shell .text-purple-700 { color: #c9a7ff; }
+
+/* ---- Bordes ---- */
+html[data-tema='oscuro'] .app-shell .border-gloma-rose,
+html[data-tema='oscuro'] .app-shell .border-gloma-rose-soft,
+html[data-tema='oscuro'] .app-shell .border-gray-100,
+html[data-tema='oscuro'] .app-shell .border-gray-200,
+html[data-tema='oscuro'] .app-shell .border-gray-300,
+html[data-tema='oscuro'] .app-shell .border-gloma-brown-light\/15,
+html[data-tema='oscuro'] .app-shell .border-gloma-brown-light\/20,
+html[data-tema='oscuro'] .app-shell .border-gloma-brown-light\/30 { border-color: var(--o-borde); }
+html[data-tema='oscuro'] .app-shell .hover\:border-gloma-brown:hover,
+html[data-tema='oscuro'] .app-shell .border-gloma-brown { border-color: #4a6a64; }
+html[data-tema='oscuro'] .app-shell .border-red-200,
+html[data-tema='oscuro'] .app-shell .border-red-300 { border-color: rgba(240, 100, 90, 0.35); }
+html[data-tema='oscuro'] .app-shell .border-amber-200 { border-color: rgba(234, 170, 50, 0.35); }
+
+/* ---- Formularios ---- */
+html[data-tema='oscuro'] .app-shell input:not([type='checkbox']):not([type='radio']):not([type='range']),
+html[data-tema='oscuro'] .app-shell select,
+html[data-tema='oscuro'] .app-shell textarea {
+  background-color: var(--o-fondo);
+  color: var(--o-tinta);
+  border-color: var(--o-borde);
+}
+html[data-tema='oscuro'] .app-shell ::placeholder { color: var(--o-tinta-3); }
+
+/* ---- Menú lateral: más oscuro que el contenido, para separarlo ---- */
+html[data-tema='oscuro'] .app-shell .menu-lateral { background-color: #0a1110; border-right: 1px solid var(--o-borde); }
+html[data-tema='oscuro'] .app-shell .menu-lateral .bg-gloma-brown-dark { background-color: #16302b; }
