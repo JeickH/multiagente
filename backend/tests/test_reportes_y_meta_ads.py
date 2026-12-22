@@ -208,7 +208,22 @@ def test_un_reporte_que_falla_se_reintenta_y_luego_queda_en_error(db, monkeypatc
 # Router de reportes: quién ve qué
 # ---------------------------------------------------------------------------
 
-def test_cada_cuenta_ve_solo_sus_reportes(db):
+def test_por_ahora_solo_gloma_ve_reportes(db, monkeypatch):
+    """Decisión del CEO (22-dic): en producción solo la cuenta de Gloma."""
+    monkeypatch.delenv("REPORTES_SEMANALES_PARA_TODOS", raising=False)
+    gloma, _ = _cuenta(db, GLOMA, "1")
+    otra, team_otra = _cuenta(db, OTRA, "2")
+    svc.encolar(db, team_otra.id, LUNES)
+    db.commit()
+    assert r_rep.check_access(user=gloma, db=db).allowed is True
+    assert r_rep.check_access(user=otra, db=db).allowed is False
+    with pytest.raises(HTTPException) as exc:
+        r_rep.listar(team_id=None, user=otra, db=db)
+    assert exc.value.status_code == 403
+
+
+def test_cada_cuenta_ve_solo_sus_reportes(db, monkeypatch):
+    monkeypatch.setenv("REPORTES_SEMANALES_PARA_TODOS", "1")
     _, mia = _cuenta(db, "propia@test.com", "1")
     _, ajena = _cuenta(db, OTRA, "2")
     yo = db.query(models.User).filter_by(correo="propia@test.com").one()
@@ -265,7 +280,8 @@ def test_los_manuales_no_chocan_con_la_semana_automatica(db):
     assert creado is False and otra.id == auto.id
 
 
-def test_la_asesora_no_ve_los_reportes(db):
+def test_la_asesora_no_ve_los_reportes(db, monkeypatch):
+    monkeypatch.setenv("REPORTES_SEMANALES_PARA_TODOS", "1")
     _, team = _cuenta(db, "propia@test.com", "1")
     asesora, _ = _cuenta(db, "asesora@test.com", "3", rol="agent", team=team)
     assert r_rep.check_access(user=asesora, db=db).allowed is False

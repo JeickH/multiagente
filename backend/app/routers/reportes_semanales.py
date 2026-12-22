@@ -6,8 +6,10 @@
   - `GET /reportes-semanales/{id}`           un reporte completo
 
 Quién ve qué:
-  * El owner de cada team ve los de su cuenta. Las asesoras no: el reporte
-    compara a las asesoras.
+  * POR AHORA SOLO LA CUENTA DE GLOMA (decisión del CEO, 22-dic-2026). El
+    owner de cada team verá los de su cuenta cuando se encienda
+    `REPORTES_SEMANALES_PARA_TODOS=1`; la cola los sigue generando para todas
+    las cuentas mientras tanto. Las asesoras nunca: el reporte las compara.
   * La cuenta de Gloma ve además los de las cuentas que ya supervisa en
     `/conversaciones` (`SUPERVISION_CUENTAS`), en modo lectura, si tienen al
     menos un reporte. Es la misma lista blanca, no una nueva.
@@ -21,6 +23,7 @@ reportes `manual` traen `html` (hechos aparte y subidos con
 """
 from __future__ import annotations
 
+import os
 from datetime import date, datetime
 from typing import List, Optional
 
@@ -72,16 +75,23 @@ def _es_gloma(db: Session, user: models.User) -> bool:
         return False
 
 
+def para_todos() -> bool:
+    return (os.getenv("REPORTES_SEMANALES_PARA_TODOS") or "").strip().lower() in ("1", "true", "si", "sí")
+
+
 def cuentas_visibles(db: Session, user: models.User) -> List[CuentaOut]:
     """La propia (si es owner) y, para Gloma, las supervisadas."""
     salida: List[CuentaOut] = []
+    es_gloma = _es_gloma(db, user)
+    if not es_gloma and not para_todos():
+        return salida
     member = crud.get_membership_for_user(db, user)
     if member is not None and member.role == "owner":
         team = db.get(models.Team, member.team_id)
         if team is not None:
             salida.append(CuentaOut(team_id=team.id, nombre=team.nombre, propia=True))
 
-    if _es_gloma(db, user):
+    if es_gloma:
         for correo in cuentas_supervisadas():
             team = (
                 db.query(models.Team)
