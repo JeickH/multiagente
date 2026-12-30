@@ -37,6 +37,9 @@ const MODULOS_INTERNOS: { name: string; path: string; icon: NombreIcono; access:
   // no «Demos»: en /citas ya existe «Demos agendadas» (las reuniones de Lía).
   { name: 'Demos web', path: '/demos', icon: 'demos', access: '/api/admin/demos/access' },
   { name: 'Instagram', path: '/instagram', icon: 'instagram', access: '/api/instagram/access' },
+  // Publicar videos en el TikTok de Gloma. Solo la cuenta de Gloma (pedido del
+  // CEO, 2026-12-30); lo decide el backend en `/tiktok/access`.
+  { name: 'TikTok', path: '/tiktok', icon: 'tiktok', access: '/api/tiktok/access' },
   // Sprint "Ayuda a Cali": panel de la cuenta `recuperatumascota@gmail.com`.
   // No es de Gloma sino de esa cuenta, y su `/access` lo resuelve así.
   { name: 'Mascotas', path: '/mascotas-panel', icon: 'mascotas', access: '/api/mascotas/access' },

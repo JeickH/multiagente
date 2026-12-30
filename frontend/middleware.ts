@@ -79,6 +79,10 @@ function isGlomaAllowed(pathname: string): boolean {
   // Términos y condiciones del servicio (2026-12-30).
   if (pathname === '/terminos') return true;
   if (pathname.startsWith('/api/landing')) return true;
+  // Redirect URI registrada en TikTok (exacta: `https://glomacx.com/tiktok-auth/`).
+  // La página no hace nada aquí: reenvía `code` y `state` a app.glomacx.com,
+  // que es donde vive la sesión (localStorage es por origen). Rutas EXACTAS.
+  if (pathname === '/tiktok-auth' || pathname === '/tiktok-auth/') return true;
   // Sprint 32: demo interactiva pública. Rutas EXACTAS a propósito (#608 y
   // B6 de #616): ni `startsWith('/demo')` (dejaría pasar `/demosX` o
   // `/demo-admin`) ni `/demo/*` (cualquier página futura bajo `/demo/` quedaría

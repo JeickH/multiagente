@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from .database import Base, engine
 from .errores import validacion_sin_eco
-from .routers import auth, usuario, mensajes, campanas, bots, teams, meta_webhook, internal, landing, contacts, templates, campaigns, twilio_webhook, citas, instagram, mascotas, pagos, supervision, agendamientos, pedidos, demo, admin_demos, meta_ads, reportes_semanales
+from .routers import auth, usuario, mensajes, campanas, bots, teams, meta_webhook, internal, landing, contacts, templates, campaigns, twilio_webhook, citas, instagram, mascotas, pagos, supervision, agendamientos, pedidos, demo, admin_demos, meta_ads, reportes_semanales, tiktok
 
 # #255: los logs de la app (p. ej. `llm_decision ...` del motor de bots) van a
 # nivel INFO. Sin esto el root logger queda en WARNING y las decisiones del
@@ -70,3 +70,4 @@ app.include_router(demo.router)
 app.include_router(admin_demos.router)
 app.include_router(meta_ads.router)
 app.include_router(reportes_semanales.router)
+app.include_router(tiktok.router)

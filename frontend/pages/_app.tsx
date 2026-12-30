@@ -29,6 +29,8 @@ const TITULOS: Record<string, string> = {
   '/demos': 'Demos web · Gloma',
   '/usuario': 'Mi plan · Gloma',
   '/mascotas-panel': 'Mascotas · Gloma',
+  '/tiktok': 'TikTok · Gloma',
+  '/tiktok-auth': 'Conectando TikTok · Gloma',
 };
 
 // Rutas públicas de la plataforma que no requieren token.

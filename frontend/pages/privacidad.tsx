@@ -132,6 +132,15 @@ const SECCIONES: { titulo: string; parrafos: string[] }[] = [
       'Mientras tu empresa tenga una cuenta con Gloma. Al terminar el servicio, tu empresa puede pedirnos una copia de sus conversaciones o que las eliminemos, escribiendo a contacto@glomacx.com. Los datos de facturación los conservamos por el tiempo que exige la ley.',
     ],
   },
+  // --- TikTok (2026-12-30) ---
+  {
+    titulo: 'Si conectas una cuenta de TikTok',
+    parrafos: [
+      'Gloma usa la conexión con TikTok solo para publicar videos en la cuenta de TikTok de Gloma, desde el panel interno de Gloma. Cuando se autoriza la conexión, TikTok nos entrega un token de acceso, el nombre visible y la foto de perfil de la cuenta, y su identificador. Al publicar, TikTok también nos informa las opciones de privacidad disponibles para la cuenta y la duración máxima permitida para un video.',
+      'El token se guarda cifrado y solo se usa para mostrar qué cuenta está conectada y publicar los videos que elige quien publica, con la privacidad, el texto y las opciones que esa persona marque. El video se guarda de forma temporal mientras se envía a TikTok y se borra al terminar. No compartimos estos datos con terceros, y no los usamos para nada más.',
+      'La cuenta se puede desconectar en cualquier momento con el botón «Desconectar» de la ventana de TikTok del panel: al hacerlo se revoca el acceso en TikTok y se borran los tokens. También puedes quitarle el acceso a Gloma desde la configuración de TikTok, o pedirnos que eliminemos estos datos escribiendo a contacto@glomacx.com.',
+    ],
+  },
 ];
 
 export default function Privacidad() {

@@ -3517,3 +3517,111 @@ class ReporteSemanalConversaciones(Base):
         ),
         Index("ix_reportes_semanales_estado", "estado"),
     )
+
+
+# ---------------------------------------------------------------------------
+# TikTok — publicación de videos en la cuenta de Gloma (2026-12-30)
+# ---------------------------------------------------------------------------
+# Solo la cuenta de Gloma (`require_gloma_account`). Login Kit + Content
+# Posting API (Direct Post). Los tokens son secretos de tenant: cifrados con
+# Fernet (`services/crypto.py`), nunca en un schema de salida ni en logs.
+#
+# Todos los DEFAULT como `server_default`, por el gotcha de `create_all()` del
+# 17-sep-2026 (si el arranque crea la tabla antes que la migración, nace con
+# lo que diga este archivo).
+
+
+class TikTokConexion(Base):
+    """Cuenta de TikTok conectada a un team (una por team)."""
+    __tablename__ = "tiktok_conexiones"
+    id = Column(Integer, primary_key=True, index=True)
+    team_id = Column(
+        Integer, ForeignKey("teams.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    open_id = Column(String(128), nullable=False)
+    display_name = Column(String(255), nullable=True)
+    avatar_url = Column(Text, nullable=True)
+    scope = Column(String(255), nullable=True)
+    # Ciphertext Fernet. NUNCA en un `...Out` ni en logs (reglas #1/#2/#3).
+    encrypted_access_token = Column(Text, nullable=False)
+    encrypted_refresh_token = Column(Text, nullable=False)
+    access_expires_at = Column(DateTime, nullable=False)
+    refresh_expires_at = Column(DateTime, nullable=False)
+    conectada_por_user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, server_default=func.now())
+    updated_at = Column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False, server_default=func.now(),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<TikTokConexion id={self.id} team_id={self.team_id} "
+            f"encrypted_access_token=<REDACTED> encrypted_refresh_token=<REDACTED>>"
+        )
+
+    __str__ = __repr__
+
+
+class TikTokOauthState(Base):
+    """`state` del OAuth de TikTok: de un solo uso, ligado al usuario, con
+    vencimiento. Se guarda el SHA-256, no el valor: quien lea la tabla no puede
+    completar un login a nombre de otro."""
+    __tablename__ = "tiktok_oauth_states"
+    id = Column(Integer, primary_key=True, index=True)
+    state_hash = Column(String(64), unique=True, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, server_default=func.now())
+
+    def __repr__(self) -> str:
+        return f"<TikTokOauthState id={self.id} user_id={self.user_id} state_hash=<REDACTED>>"
+
+    __str__ = __repr__
+
+
+TIKTOK_PUBLICACION_ESTADOS = (
+    "subiendo", "procesando", "publicado", "en_borradores", "fallido",
+)
+
+
+class TikTokPublicacion(Base):
+    """Un video mandado a TikTok desde la plataforma, y en qué va."""
+    __tablename__ = "tiktok_publicaciones"
+    id = Column(Integer, primary_key=True, index=True)
+    team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # directo = Direct Post; borrador = a la bandeja de TikTok del creador.
+    modo = Column(String(16), nullable=False, default="directo", server_default="directo")
+    s3_key = Column(String(255), nullable=False)
+    video_size = Column(BigInteger, nullable=False)
+    titulo = Column(Text, nullable=True)
+    privacy_level = Column(String(32), nullable=True)
+    opciones = Column(JSONB, nullable=True)
+    publish_id = Column(String(64), nullable=True)
+    estado = Column(String(16), nullable=False, default="subiendo", server_default="subiendo")
+    # Mensaje genérico para la pantalla; el detalle va al log del servidor.
+    error = Column(String(255), nullable=True)
+    fail_reason = Column(String(64), nullable=True)
+    post_id = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, server_default=func.now())
+    updated_at = Column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow,
+        nullable=False, server_default=func.now(),
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('subiendo', 'procesando', 'publicado', 'en_borradores', 'fallido')",
+            name="ck_tiktok_publicacion_estado",
+        ),
+        CheckConstraint("modo IN ('directo', 'borrador')", name="ck_tiktok_publicacion_modo"),
+        Index("ix_tiktok_publicaciones_team_creado", "team_id", "created_at"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<TikTokPublicacion id={self.id} team_id={self.team_id} estado={self.estado}>"
