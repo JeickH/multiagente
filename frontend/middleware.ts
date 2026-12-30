@@ -76,6 +76,8 @@ function isGlomaAllowed(pathname: string): boolean {
   if (pathname.startsWith('/gloma')) return true;
   // Política de datos que enlaza el formulario de la landing (Ley 1581).
   if (pathname === '/privacidad') return true;
+  // Términos y condiciones del servicio (2026-12-30).
+  if (pathname === '/terminos') return true;
   if (pathname.startsWith('/api/landing')) return true;
   // Sprint 32: demo interactiva pública. Rutas EXACTAS a propósito (#608 y
   // B6 de #616): ni `startsWith('/demo')` (dejaría pasar `/demosX` o

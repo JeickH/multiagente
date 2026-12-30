@@ -43,6 +43,8 @@ const PUBLIC_PAGES = [
   '/pago-demo',
   // Política de tratamiento de datos que enlaza el formulario de la landing.
   '/privacidad',
+  // Términos y condiciones del servicio.
+  '/terminos',
   // Demo interactiva pública (Sprint 32): la usa un prospecto sin cuenta. Su
   // acceso es el token propio de la demo (sessionStorage `gloma_demo`), que
   // no tiene nada que ver con la sesión de la plataforma.

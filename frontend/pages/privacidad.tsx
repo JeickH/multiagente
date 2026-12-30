@@ -15,6 +15,10 @@ import Image from 'next/image';
  * transmisión internacional, conservación y derechos). Lo que ya decía la
  * página no cambia. El formulario de la demo también la enlaza.
  *
+ * Actualización del 2026-12-30: secciones de la plataforma (cuenta, pagos por
+ * Wompi, datos de los clientes del cliente con Gloma como encargada, proveedores
+ * y conservación) y enlace a `/terminos`. Lo anterior no cambia.
+ *
  * La enlaza el formulario "Quiero que me contacten" de la landing, que exige
  * aceptarla antes de enviar (el backend guarda cuándo se aceptó en
  * `leads.acepto_privacidad_at`). Es pública: vive en el allowlist del
@@ -30,7 +34,7 @@ const BRAND = {
 };
 
 const VIGENCIA = '27 de septiembre de 2026';
-const ACTUALIZACION = '22 de octubre de 2026';
+const ACTUALIZACION = '30 de diciembre de 2026';
 
 const SECCIONES: { titulo: string; parrafos: string[] }[] = [
   {
@@ -93,6 +97,41 @@ const SECCIONES: { titulo: string; parrafos: string[] }[] = [
       'Si no quieres recibir más correos de Gloma, pídelo respondiendo o escribiendo a contacto@glomacx.com. Quedarás en nuestra lista de exclusión.',
     ],
   },
+  // --- Plataforma de Gloma (2026-12-30) ---
+  {
+    titulo: 'Si usas la plataforma de Gloma',
+    parrafos: [
+      'Cuando creas una cuenta, empiezas la prueba gratis o contratas un plan, usamos el nombre de tu empresa, tu nombre, tu correo, tu teléfono y los de las personas de tu equipo que tengan acceso a la plataforma.',
+      'Los usamos para prestarte el servicio, darte soporte, cobrarte la mensualidad, enviarte las facturas y avisarte de cambios en el servicio. Las condiciones del servicio están en los términos y condiciones, en glomacx.com/terminos.',
+    ],
+  },
+  {
+    titulo: 'Tus pagos',
+    parrafos: [
+      'El cobro de la mensualidad lo procesa Wompi. Los datos de tu tarjeta los recibe Wompi directamente: Gloma no ve ni guarda el número de la tarjeta, solo una referencia que Wompi entrega para hacer el cobro mensual, y el resultado de cada cobro.',
+    ],
+  },
+  {
+    titulo: 'Los datos de los clientes de tu empresa',
+    parrafos: [
+      'Por la plataforma pasan las conversaciones de WhatsApp de las personas que le escriben a tu empresa: su nombre, su número, los mensajes, las notas de voz, las fotos y los documentos que envíen, y los datos que le den al agente, como fechas de viaje o datos para una reserva.',
+      'Frente a esos datos, tu empresa es la responsable del tratamiento y Gloma actúa como encargada. Los tratamos por cuenta de tu empresa y solo para prestarle el servicio: contestar con el agente, pasar la conversación a tu equipo, hacer los reportes y enviar las campañas que tu empresa programe. No los vendemos ni los usamos para enviarles publicidad de Gloma.',
+      'A tu empresa le corresponde tener la autorización de sus clientes para tratar sus datos. Si una de esas personas nos escribe para ejercer sus derechos, le pasamos la solicitud a tu empresa.',
+    ],
+  },
+  {
+    titulo: 'Quién más trata los datos de la plataforma',
+    parrafos: [
+      'Amazon Web Services aloja la plataforma y la base de datos y, a través de Amazon Bedrock y Amazon Transcribe, ejecuta el modelo de IA que responde y transcribe las notas de voz. Twilio y Meta transportan los mensajes de WhatsApp. Wompi procesa los pagos. Todos actúan como encargados y tratan los datos solo para prestar su parte del servicio.',
+      'Algunos de estos proveedores tratan los datos en servidores fuera de Colombia, así que los datos pueden transmitirse a otros países. Al usar la plataforma autorizas esa transmisión internacional.',
+    ],
+  },
+  {
+    titulo: 'Cuánto tiempo guardamos los datos de la plataforma',
+    parrafos: [
+      'Mientras tu empresa tenga una cuenta con Gloma. Al terminar el servicio, tu empresa puede pedirnos una copia de sus conversaciones o que las eliminemos, escribiendo a contacto@glomacx.com. Los datos de facturación los conservamos por el tiempo que exige la ley.',
+    ],
+  },
 ];
 
 export default function Privacidad() {
@@ -130,7 +169,11 @@ export default function Privacidad() {
             Autorización de tratamiento de datos personales
           </h1>
           <p className="text-sm mb-10" style={{ color: BRAND.textMuted }}>
-            Ley Estatutaria 1581 de 2012 · Decreto 1377 de 2013 · Vigente desde el {VIGENCIA} · Actualizada el {ACTUALIZACION}
+            Ley Estatutaria 1581 de 2012 · Decreto 1377 de 2013 · Vigente desde el {VIGENCIA} · Actualizada el {ACTUALIZACION}{' '}
+            ·{' '}
+            <a href="/terminos" className="underline">
+              Términos y condiciones
+            </a>
           </p>
           <div className="space-y-8">
             {SECCIONES.map((s) => (

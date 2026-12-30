@@ -2594,6 +2594,11 @@ export default function GlomaLanding() {
                     Política de tratamiento de datos
                   </a>
                 </li>
+                <li>
+                  <a href="/terminos" className="opacity-80 hover:opacity-100">
+                    Términos y condiciones
+                  </a>
+                </li>
               </ul>
             </div>
           </div>
