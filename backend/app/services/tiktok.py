@@ -334,17 +334,21 @@ def conectar(db: Session, team_id: int, user_id: int, code: str) -> models.TikTo
         )
     perfil = info_usuario(tokens["access_token"])
 
+    nuevo_open_id = str(tokens.get("open_id") or perfil.get("open_id") or "")[:128]
     conexion = db.query(models.TikTokConexion).filter_by(team_id=team_id).first()
     if conexion is None:
         conexion = models.TikTokConexion(team_id=team_id)
         db.add(conexion)
-    else:
-        # Reconexión: el token anterior se revoca antes de sobrescribirlo.
+    elif conexion.open_id and nuevo_open_id and conexion.open_id != nuevo_open_id:
+        # Se cambió de cuenta: se revoca el acceso de la anterior. Si es la
+        # MISMA cuenta no se revoca: revocar desconecta la app de esa cuenta
+        # y tumbaría los tokens recién emitidos (re-auditoría, N1). El token
+        # viejo vence solo en 2 h.
         try:
             _revocar(decrypt_secret(conexion.encrypted_access_token))
         except Exception:  # noqa: BLE001 — revocar es cortesía
             logger.warning("tiktok: no se pudo revocar el token anterior team_id=%s", team_id)
-    conexion.open_id = str(tokens.get("open_id") or perfil.get("open_id") or "")[:128]
+    conexion.open_id = nuevo_open_id
     conexion.display_name = (perfil.get("display_name") or "")[:255] or None
     conexion.avatar_url = perfil.get("avatar_url")
     conexion.conectada_por_user_id = user_id

@@ -67,7 +67,12 @@ def _team_gloma(db: Session, user: models.User, *, solo_owner: bool = False) -> 
     hace una asesora (auditoría de seguridad 2026-12-30, M2). Ver el módulo y
     el historial sí lo puede cualquier miembro del team."""
     member = _miembro_gloma(db, user)
-    if solo_owner and member.role != "owner":
+    # Owner por las dos vías: el rol del miembro Y ser el dueño del team, para
+    # que un `role` mal sembrado no le dé el permiso a nadie (re-auditoría, N2).
+    es_owner = member.role == "owner" and (
+        db.query(models.Team.id).filter_by(id=member.team_id, owner_user_id=user.id).first() is not None
+    )
+    if solo_owner and not es_owner:
         logger.warning("tiktok: acción de owner pedida por user_id=%s role=%s", user.id, member.role)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -177,10 +182,15 @@ def check_access(user: models.User = Depends(get_current_user), db: Session = De
     Responde 200 siempre."""
     try:
         require_gloma_account(user=user, db=db)
-        member = _miembro_gloma(db, user)
+        _miembro_gloma(db, user)
     except HTTPException:
         return AccesoOut(allowed=False)
-    return AccesoOut(allowed=True, puede_publicar=member.role == "owner")
+    try:
+        _team_gloma(db, user, solo_owner=True)
+        puede = True
+    except HTTPException:
+        puede = False
+    return AccesoOut(allowed=True, puede_publicar=puede)
 
 
 @router.get("/connect", response_model=ConnectOut)

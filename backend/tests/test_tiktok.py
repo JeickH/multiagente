@@ -625,12 +625,28 @@ def test_b5_una_subida_colgada_de_hace_mas_de_una_hora_no_bloquea(db, gloma, tik
     assert estados == ["fallido", "publicado"]
 
 
-def test_b3_reconectar_revoca_el_token_anterior(db, gloma, tiktok):
+def test_n1_reconectar_la_misma_cuenta_no_revoca(db, gloma, tiktok):
     _conectar(db, gloma[1], gloma[0])
     tiktok.siguiente_token = _tokens(access="act.NUEVO", refresh="rft.NUEVO")
     resp = _cliente(db, gloma[0]).post("/tiktok/callback", json={"code": "c", "state": _state(db, gloma[0])})
     assert resp.status_code == 200
+    assert tiktok.revocados == []
+
+
+def test_b3_conectar_otra_cuenta_revoca_la_anterior(db, gloma, tiktok):
+    _conectar(db, gloma[1], gloma[0])
+    tiktok.siguiente_token = {**_tokens(access="act.NUEVO", refresh="rft.NUEVO"), "open_id": "open-OTRA"}
+    resp = _cliente(db, gloma[0]).post("/tiktok/callback", json={"code": "c", "state": _state(db, gloma[0])})
+    assert resp.status_code == 200
     assert tiktok.revocados == [ACCESS]
+    assert db.query(models.TikTokConexion).one().open_id == "open-OTRA"
+
+
+def test_n2_rol_owner_sin_ser_dueno_del_team_no_publica(db, gloma, tiktok, s3):
+    _conectar(db, gloma[1], gloma[0])
+    falso, _ = _cuenta(db, "rol.mal@test.com", "4", rol="owner", team=gloma[1])
+    assert _cliente(db, falso).get("/tiktok/connect").status_code == 403
+    assert _cliente(db, falso).get("/tiktok/access").json()["puede_publicar"] is False
 
 
 def test_b2_respuesta_sin_refresh_token_no_conecta(db, gloma, tiktok):
