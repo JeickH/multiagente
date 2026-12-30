@@ -5,7 +5,11 @@ endpoints pasan por `require_gloma_account` (más la membresía en el team de
 Gloma) y cualquier otra cuenta —demos y administradoras incluidas— recibe 403
 aunque tenga sesión válida.
 
-  GET    /tiktok/access                  ¿esta sesión ve el módulo? (menú y páginas)
+Dentro del team de Gloma, conectar, desconectar, subir y publicar son solo
+del owner (auditoría de seguridad 2026-12-30, M2): una asesora ve la cuenta y
+el historial, pero no publica en el TikTok de la marca.
+
+  GET   /tiktok/access                  ¿esta sesión ve el módulo? (menú y páginas)
   GET    /tiktok/connect                 URL de autorización con `state` de un solo uso
   POST   /tiktok/callback                code + state que trae /tiktok-auth/
   GET    /tiktok/cuenta                  nombre, avatar y creator_info (sin tokens)
