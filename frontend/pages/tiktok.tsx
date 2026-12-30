@@ -128,6 +128,8 @@ function Casilla({
 export default function TikTokPage() {
   const router = useRouter();
   const [acceso, setAcceso] = useState<boolean | null>(null);
+  // Conectar, desconectar y publicar: solo el owner de la cuenta de Gloma.
+  const [puedePublicar, setPuedePublicar] = useState(false);
   const [cuenta, setCuenta] = useState<Cuenta | null>(null);
   const [historial, setHistorial] = useState<Publicacion[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -157,8 +159,9 @@ export default function TikTokPage() {
     setCargando(true);
     setError(null);
     try {
-      const a = await authedFetch<{ allowed: boolean }>('/tiktok/access');
+      const a = await authedFetch<{ allowed: boolean; puede_publicar: boolean }>('/tiktok/access');
       setAcceso(a.allowed);
+      setPuedePublicar(a.puede_publicar);
       if (!a.allowed) return; // otra cuenta: no se llama a nada más
       const [c, h] = await Promise.all([
         authedFetch<Cuenta>('/tiktok/cuenta'),
@@ -353,7 +356,7 @@ export default function TikTokPage() {
             <h1 className="text-3xl font-heading font-bold text-gloma-brown">TikTok</h1>
             <p className="text-sm text-gloma-brown-light mt-1">Publica videos en la cuenta de TikTok de Gloma.</p>
           </div>
-          {cuenta?.conectada && (
+          {cuenta?.conectada && puedePublicar && (
             <button
               type="button" onClick={desconectar} disabled={ocupado || enCurso}
               className="text-sm px-4 py-2 rounded-lg border border-gloma-rose text-gloma-brown hover:bg-gloma-cream disabled:opacity-50"
@@ -372,6 +375,13 @@ export default function TikTokPage() {
           <p className="mb-4 text-sm rounded-lg border border-red-200 bg-red-50 text-red-700 px-4 py-2" role="alert">{error}</p>
         )}
 
+        {!cargando && !puedePublicar && (
+          <p className="mb-4 text-sm rounded-lg border border-amber-200 bg-yellow-50 text-amber-800 px-4 py-2">
+            Solo la administradora de la cuenta de Gloma puede conectar TikTok y publicar videos. Aquí puedes ver la
+            cuenta conectada y los últimos envíos.
+          </p>
+        )}
+
         {cargando && !cuenta ? (
           <p className="text-sm text-gloma-brown-light">Cargando…</p>
         ) : !cuenta?.conectada ? (
@@ -382,7 +392,7 @@ export default function TikTokPage() {
               y a publicar los videos que tú elijas. Puedes desconectarla cuando quieras.
             </p>
             <button
-              type="button" onClick={conectar} disabled={ocupado}
+              type="button" onClick={conectar} disabled={ocupado || !puedePublicar}
               className="mt-4 text-sm px-4 py-2 rounded-lg bg-gloma-brown text-white hover:bg-gloma-brown-dark disabled:opacity-50"
             >
               Conectar TikTok
@@ -415,11 +425,13 @@ export default function TikTokPage() {
               {cuenta.aviso && (
                 <div className="text-sm rounded-lg border border-amber-200 bg-yellow-50 text-amber-800 px-4 py-3">
                   {cuenta.aviso}{' '}
-                  <button type="button" onClick={conectar} className="underline">Volver a conectar</button>
+                  {puedePublicar && (
+                    <button type="button" onClick={conectar} className="underline">Volver a conectar</button>
+                  )}
                 </div>
               )}
 
-              {actual ? (
+              {!puedePublicar ? null : actual ? (
                 <div className="space-y-3">
                   <p className={`text-sm rounded-lg border px-4 py-3 ${ESTADO[actual.estado].clase}`} role="status">
                     <strong>{ESTADO[actual.estado].texto}</strong>

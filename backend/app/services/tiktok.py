@@ -240,7 +240,10 @@ def _oauth(datos: dict[str, str], que: str) -> dict[str, Any]:
     except (requests.RequestException, ValueError):
         logger.exception("tiktok: %s sin respuesta válida", que)
         raise TikTokError(GENERICO)
-    if resp.status_code >= 400 or cuerpo.get("error") or not cuerpo.get("access_token"):
+    if (
+        resp.status_code >= 400 or cuerpo.get("error")
+        or not cuerpo.get("access_token") or not cuerpo.get("refresh_token")
+    ):
         logger.error(
             "tiktok: %s falló HTTP=%s error=%s log_id=%s",
             que, resp.status_code, cuerpo.get("error"), cuerpo.get("log_id"),
@@ -335,6 +338,12 @@ def conectar(db: Session, team_id: int, user_id: int, code: str) -> models.TikTo
     if conexion is None:
         conexion = models.TikTokConexion(team_id=team_id)
         db.add(conexion)
+    else:
+        # Reconexión: el token anterior se revoca antes de sobrescribirlo.
+        try:
+            _revocar(decrypt_secret(conexion.encrypted_access_token))
+        except Exception:  # noqa: BLE001 — revocar es cortesía
+            logger.warning("tiktok: no se pudo revocar el token anterior team_id=%s", team_id)
     conexion.open_id = str(tokens.get("open_id") or perfil.get("open_id") or "")[:128]
     conexion.display_name = (perfil.get("display_name") or "")[:255] or None
     conexion.avatar_url = perfil.get("avatar_url")
@@ -483,7 +492,14 @@ def _duracion_real(team_id: int, referencia: str) -> Optional[float]:
             "get_object", Params={"Bucket": bucket(), "Key": _key(team_id, referencia)}, ExpiresIn=300,
         )
         salida = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", url],
+            [
+                "ffprobe", "-v", "error",
+                # Solo HTTPS a S3 y solo contenedores de video: una lista HLS
+                # disfrazada de MP4 no puede hacer que ffprobe salga a otra red.
+                "-protocol_whitelist", "https,tls,tcp,crypto",
+                "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm",
+                "-show_entries", "format=duration", "-of", "json", url,
+            ],
             capture_output=True, timeout=30, check=True,
         ).stdout
         return float(json.loads(salida)["format"]["duration"])
@@ -583,8 +599,20 @@ def iniciar_publicacion(
 ) -> models.TikTokPublicacion:
     """Valida, inicia el post en TikTok y deja la subida corriendo en un hilo."""
     _exigir_configuracion()
-    if conexion_de(db, team_id) is None:
+    # Bloquear la conexión del team serializa dos «Publicar» simultáneos.
+    if db.query(models.TikTokConexion).filter_by(team_id=team_id).with_for_update().first() is None:
+        db.rollback()
         raise NoConectada()
+    # Una subida que lleva más de 1 h «en curso» murió con la task (Fargate
+    # Spot): se cierra para que no quede colgada en la pantalla.
+    db.query(models.TikTokPublicacion).filter(
+        models.TikTokPublicacion.team_id == team_id,
+        models.TikTokPublicacion.estado.in_(("subiendo", "procesando")),
+        models.TikTokPublicacion.created_at <= datetime.utcnow() - timedelta(hours=1),
+    ).update(
+        {"estado": "fallido", "error": "Se interrumpió el envío; revisa la app de TikTok."},
+        synchronize_session=False,
+    )
     en_curso = (
         db.query(models.TikTokPublicacion)
         .filter(
@@ -595,25 +623,12 @@ def iniciar_publicacion(
         .first()
     )
     if en_curso is not None:
+        db.rollback()
         raise TikTokError("Ya hay un video en proceso; espera a que termine.", 409)
 
     tamano, tipo = _objeto(team_id, referencia)
-    creador = info_creador(db, team_id)
-    real = _duracion_real(team_id, referencia)
-    if real is not None:
-        op.duracion_seg = real
-    _validar(op, creador)
-
-    ruta = "/post/publish/inbox/video/init/" if op.modo == "borrador" else "/post/publish/video/init/"
-    cuerpo = _cuerpo_init(op, creador, tamano)
-    datos = _con_token(
-        db, team_id,
-        lambda t: _api("post", ruta, t, f"init {op.modo}", data=json.dumps(cuerpo)),
-    )
-    if not datos.get("publish_id") or not datos.get("upload_url"):
-        logger.error("tiktok: init sin publish_id/upload_url")
-        raise TikTokError(GENERICO)
-
+    # La fila se reserva ANTES de soltar el bloqueo (el commit lo suelta):
+    # así un segundo «Publicar» simultáneo ya la ve «en curso» y recibe 409.
     pub = models.TikTokPublicacion(
         team_id=team_id, user_id=user_id, modo=op.modo, s3_key=_key(team_id, referencia),
         video_size=tamano, titulo=op.titulo or None,
@@ -623,9 +638,36 @@ def iniciar_publicacion(
             "permitir_stitch": op.permitir_stitch, "marca_propia": op.marca_propia,
             "contenido_de_marca": op.contenido_de_marca,
         },
-        publish_id=str(datos["publish_id"])[:64], estado="subiendo",
+        estado="subiendo",
     )
     db.add(pub)
+    db.commit()
+    db.refresh(pub)
+
+    try:
+        creador = info_creador(db, team_id)
+        real = _duracion_real(team_id, referencia)
+        if real is not None:
+            op.duracion_seg = real
+        _validar(op, creador)
+
+        ruta = "/post/publish/inbox/video/init/" if op.modo == "borrador" else "/post/publish/video/init/"
+        cuerpo = _cuerpo_init(op, creador, tamano)
+        datos = _con_token(
+            db, team_id,
+            lambda t: _api("post", ruta, t, f"init {op.modo}", data=json.dumps(cuerpo)),
+        )
+        if not datos.get("publish_id") or not datos.get("upload_url"):
+            logger.error("tiktok: init sin publish_id/upload_url")
+            raise TikTokError(GENERICO)
+    except Exception:
+        # No llegó a TikTok: la reserva no es una publicación, se quita.
+        db.rollback()
+        db.delete(pub)
+        db.commit()
+        raise
+
+    pub.publish_id = str(datos["publish_id"])[:64]
     db.commit()
     db.refresh(pub)
     # La URL de subida es una credencial de un solo uso: viaja al hilo por
@@ -658,16 +700,25 @@ def _subir(pub: models.TikTokPublicacion, upload_url: str, tipo: str) -> None:
         parte = s3.get_object(
             Bucket=bucket(), Key=pub.s3_key, Range=f"bytes={inicio}-{fin}",
         )["Body"].read()
-        resp = requests.put(
-            upload_url,
-            data=parte,
-            headers={
-                "Content-Type": tipo,
-                "Content-Length": str(len(parte)),
-                "Content-Range": f"bytes {inicio}-{fin}/{pub.video_size}",
-            },
-            timeout=120,
-        )
+        try:
+            resp = requests.put(
+                upload_url,
+                data=parte,
+                headers={
+                    "Content-Type": tipo,
+                    "Content-Length": str(len(parte)),
+                    "Content-Range": f"bytes {inicio}-{fin}/{pub.video_size}",
+                },
+                timeout=120,
+            )
+        except requests.RequestException as exc:
+            # El mensaje de requests trae la URL con su upload_token: solo el
+            # tipo de error va al log, y no se encadena la excepción.
+            logger.error(
+                "tiktok: subida de la parte %s-%s sin respuesta (%s) pub=%s",
+                inicio, fin, type(exc).__name__, pub.id,
+            )
+            raise TikTokError("TikTok no recibió el video completo; intenta de nuevo.") from None
         if resp.status_code not in (200, 201, 206):
             logger.error(
                 "tiktok: subida de la parte %s-%s falló HTTP=%s pub=%s",
@@ -678,14 +729,26 @@ def _subir(pub: models.TikTokPublicacion, upload_url: str, tipo: str) -> None:
 
 def _sondear(db: Session, pub: models.TikTokPublicacion) -> None:
     limite = time.monotonic() + SONDEO_MAXIMO
+    fallos_seguidos = 0
     while time.monotonic() < limite:
-        datos = _con_token(
-            db, pub.team_id,
-            lambda t: _api(
-                "post", "/post/publish/status/fetch/", t, "status",
-                data=json.dumps({"publish_id": pub.publish_id}),
-            ),
-        )
+        try:
+            datos = _con_token(
+                db, pub.team_id,
+                lambda t: _api(
+                    "post", "/post/publish/status/fetch/", t, "status",
+                    data=json.dumps({"publish_id": pub.publish_id}),
+                ),
+            )
+        except TikTokError:
+            # Un 429 o un 5xx al consultar no significa que el post falló:
+            # marcarlo fallido invitaría a publicarlo dos veces.
+            db.rollback()
+            fallos_seguidos += 1
+            if fallos_seguidos >= 6:
+                raise
+            dormir(SONDEO_CADA * 2)
+            continue
+        fallos_seguidos = 0
         estado = datos.get("status")
         if estado == "PUBLISH_COMPLETE":
             pub.estado = "publicado"

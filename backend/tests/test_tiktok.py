@@ -259,9 +259,32 @@ def test_otra_cuenta_recibe_403_en_todo(db, gloma, otra, tiktok, s3, metodo, rut
 
 def test_access_solo_para_gloma_y_su_team(db, gloma, otra):
     asesora, _ = _cuenta(db, "asesora@test.com", "3", rol="agent", team=gloma[1])
-    assert _cliente(db, gloma[0]).get("/tiktok/access").json() == {"allowed": True}
-    assert _cliente(db, asesora).get("/tiktok/access").json() == {"allowed": True}
-    assert _cliente(db, otra[0]).get("/tiktok/access").json() == {"allowed": False}
+    assert _cliente(db, gloma[0]).get("/tiktok/access").json() == {"allowed": True, "puede_publicar": True}
+    assert _cliente(db, asesora).get("/tiktok/access").json() == {"allowed": True, "puede_publicar": False}
+    assert _cliente(db, otra[0]).get("/tiktok/access").json() == {"allowed": False, "puede_publicar": False}
+
+
+ESCRITURAS = [r for r in RUTAS if r[1] in (
+    "/tiktok/connect", "/tiktok/callback", "/tiktok/video/preparar", "/tiktok/publicar",
+) or (r[0] == "delete")]
+
+
+@pytest.mark.parametrize("metodo,ruta,cuerpo", ESCRITURAS)
+def test_asesora_del_team_de_gloma_no_conecta_ni_publica(db, gloma, tiktok, s3, metodo, ruta, cuerpo):
+    _conectar(db, gloma[1], gloma[0])
+    asesora, _ = _cuenta(db, "asesora@test.com", "3", rol="agent", team=gloma[1])
+    resp = _cliente(db, asesora).request(metodo, ruta, json=cuerpo)
+    assert resp.status_code == 403
+    assert tiktok.api == [] and tiktok.oauth == []
+    assert db.query(models.TikTokConexion).count() == 1
+
+
+def test_asesora_si_ve_la_cuenta_y_el_historial(db, gloma, tiktok):
+    _conectar(db, gloma[1], gloma[0])
+    asesora, _ = _cuenta(db, "asesora@test.com", "3", rol="agent", team=gloma[1])
+    c = _cliente(db, asesora)
+    assert c.get("/tiktok/cuenta").status_code == 200
+    assert c.get("/tiktok/publicaciones").status_code == 200
 
 
 # ── OAuth ────────────────────────────────────────────────────────────────────
@@ -332,7 +355,7 @@ def test_state_invalido_de_otro_usuario_o_vencido_se_rechaza(db, gloma, tiktok):
     c = _cliente(db, gloma[0])
     assert c.post("/tiktok/callback", json={"code": "c", "state": "inventado"}).status_code == 400
 
-    ajeno = _state(db, asesora)
+    ajeno = svc.crear_state(db, asesora.id, gloma[1].id)
     assert c.post("/tiktok/callback", json={"code": "c", "state": ajeno}).status_code == 400
 
     vencido = _state(db, gloma[0])
@@ -526,3 +549,92 @@ def test_fallo_de_tiktok_queda_con_mensaje_generico(db, gloma, tiktok, s3, monke
 def test_referencia_con_ruta_se_rechaza(db, gloma, tiktok, s3):
     _conectar(db, gloma[1], gloma[0])
     assert _publicar(db, gloma[0], referencia="../2/" + "a" * 27).status_code == 400
+
+
+# ── regresiones de la auditoría de seguridad (2026-12-30) ────────────────────
+
+def test_m1_la_upload_url_no_llega_al_log_si_el_put_falla(db, gloma, tiktok, s3, monkeypatch, caplog):
+    import requests as rq
+
+    caplog.set_level(logging.DEBUG)
+    _conectar(db, gloma[1], gloma[0])
+    original = tiktok.request
+
+    def init_con_token(metodo, url, **kw):
+        resp = original(metodo, url, **kw)
+        if url.endswith("/video/init/"):
+            resp._cuerpo["data"]["upload_url"] = "https://open-upload.tiktokapis.com/u/?upload_token=SECRETO-UPLOAD"
+        return resp
+
+    def put_caido(url, **kw):
+        raise rq.ConnectionError(f"Max retries exceeded with url: {url}")
+
+    monkeypatch.setattr(svc.requests, "request", init_con_token)
+    monkeypatch.setattr(svc.requests, "put", put_caido)
+    assert _publicar(db, gloma[0]).status_code == 200
+    pub = db.query(models.TikTokPublicacion).one()
+    db.refresh(pub)
+    assert pub.estado == "fallido"
+    assert "SECRETO-UPLOAD" not in caplog.text
+    assert "ConnectionError" in caplog.text
+
+
+def test_b4_un_error_pasajero_al_consultar_no_marca_fallido(db, gloma, tiktok, s3, monkeypatch):
+    _conectar(db, gloma[1], gloma[0])
+    original = tiktok.request
+    llamadas = {"status": 0}
+
+    def con_429(metodo, url, **kw):
+        if url.endswith("/status/fetch/"):
+            llamadas["status"] += 1
+            if llamadas["status"] == 1:
+                return _Resp(429, {"error": {"code": "rate_limit_exceeded", "message": "", "log_id": "x"}})
+        return original(metodo, url, **kw)
+
+    monkeypatch.setattr(svc.requests, "request", con_429)
+    assert _publicar(db, gloma[0]).status_code == 200
+    pub = db.query(models.TikTokPublicacion).one()
+    db.refresh(pub)
+    assert pub.estado == "publicado"
+
+
+def test_b4_mientras_hay_uno_en_curso_el_segundo_da_409(db, gloma, tiktok, s3, monkeypatch):
+    _conectar(db, gloma[1], gloma[0])
+    monkeypatch.setattr(svc, "lanzar", lambda fn, *a: None)  # el primero se queda «subiendo»
+    assert _publicar(db, gloma[0]).status_code == 200
+    assert _publicar(db, gloma[0]).status_code == 409
+    assert sum(a["url"].endswith("/video/init/") for a in tiktok.api) == 1
+
+
+def test_b4_si_la_validacion_falla_no_queda_la_reserva(db, gloma, tiktok, s3):
+    _conectar(db, gloma[1], gloma[0])
+    assert _publicar(db, gloma[0], privacy_level="PUBLIC_TO_EVERYONE").status_code == 400
+    assert db.query(models.TikTokPublicacion).count() == 0
+    assert _publicar(db, gloma[0]).status_code == 200  # no quedó bloqueado
+
+
+def test_b5_una_subida_colgada_de_hace_mas_de_una_hora_no_bloquea(db, gloma, tiktok, s3):
+    _conectar(db, gloma[1], gloma[0])
+    db.add(models.TikTokPublicacion(
+        team_id=gloma[1].id, modo="directo", s3_key="tiktok/x", video_size=1, estado="subiendo",
+        created_at=datetime.utcnow() - timedelta(hours=2),
+    ))
+    db.commit()
+    assert _publicar(db, gloma[0]).status_code == 200
+    estados = sorted(p.estado for p in db.query(models.TikTokPublicacion).all())
+    assert estados == ["fallido", "publicado"]
+
+
+def test_b3_reconectar_revoca_el_token_anterior(db, gloma, tiktok):
+    _conectar(db, gloma[1], gloma[0])
+    tiktok.siguiente_token = _tokens(access="act.NUEVO", refresh="rft.NUEVO")
+    resp = _cliente(db, gloma[0]).post("/tiktok/callback", json={"code": "c", "state": _state(db, gloma[0])})
+    assert resp.status_code == 200
+    assert tiktok.revocados == [ACCESS]
+
+
+def test_b2_respuesta_sin_refresh_token_no_conecta(db, gloma, tiktok):
+    tiktok.siguiente_token = {k: v for k, v in _tokens().items() if k != "refresh_token"}
+    resp = _cliente(db, gloma[0]).post("/tiktok/callback", json={"code": "c", "state": _state(db, gloma[0])})
+    assert resp.status_code == 400
+    assert db.query(models.TikTokConexion).count() == 0

@@ -38,9 +38,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tiktok", tags=["tiktok"])
 
 
-def _team_gloma(db: Session, user: models.User) -> int:
-    """El team DE GLOMA del usuario (no "su primer team"): alguien que esté en
-    el de Gloma y en otro no debe resolver la conexión contra el equivocado."""
+def _miembro_gloma(db: Session, user: models.User) -> models.TeamMember:
+    """La fila del usuario en el team DE GLOMA (no "su primer team"): alguien
+    que esté en el de Gloma y en otro no debe resolver la conexión contra el
+    equivocado."""
     member = (
         db.query(models.TeamMember)
         .join(models.Team, models.Team.id == models.TeamMember.team_id)
@@ -53,6 +54,21 @@ def _team_gloma(db: Session, user: models.User) -> int:
     )
     if member is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes acceso a este módulo")
+    return member
+
+
+def _team_gloma(db: Session, user: models.User, *, solo_owner: bool = False) -> int:
+    """Team de Gloma del usuario. Con `solo_owner`, además exige ser el owner:
+    conectar, desconectar, subir y publicar en el TikTok de la marca no lo
+    hace una asesora (auditoría de seguridad 2026-12-30, M2). Ver el módulo y
+    el historial sí lo puede cualquier miembro del team."""
+    member = _miembro_gloma(db, user)
+    if solo_owner and member.role != "owner":
+        logger.warning("tiktok: acción de owner pedida por user_id=%s role=%s", user.id, member.role)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo la administradora de la cuenta de Gloma puede hacer esto",
+        )
     return member.team_id
 
 
@@ -64,6 +80,7 @@ def _http(exc: svc.TikTokError) -> HTTPException:
 
 class AccesoOut(BaseModel):
     allowed: bool
+    puede_publicar: bool = False
 
 
 class ConnectOut(BaseModel):
@@ -156,15 +173,15 @@ def check_access(user: models.User = Depends(get_current_user), db: Session = De
     Responde 200 siempre."""
     try:
         require_gloma_account(user=user, db=db)
-        _team_gloma(db, user)
+        member = _miembro_gloma(db, user)
     except HTTPException:
         return AccesoOut(allowed=False)
-    return AccesoOut(allowed=True)
+    return AccesoOut(allowed=True, puede_publicar=member.role == "owner")
 
 
 @router.get("/connect", response_model=ConnectOut)
 def connect(user: models.User = Depends(require_gloma_account), db: Session = Depends(get_db)):
-    team_id = _team_gloma(db, user)
+    team_id = _team_gloma(db, user, solo_owner=True)
     if not svc.configurado():
         raise _http(svc.NoConfigurado())
     state = svc.crear_state(db, user.id, team_id)
@@ -177,7 +194,7 @@ def callback(
     user: models.User = Depends(require_gloma_account),
     db: Session = Depends(get_db),
 ):
-    team_id = _team_gloma(db, user)
+    team_id = _team_gloma(db, user, solo_owner=True)
     try:
         team_del_state = svc.consumir_state(db, body.state, user.id)
         if team_del_state != team_id:
@@ -223,7 +240,7 @@ def cuenta(user: models.User = Depends(require_gloma_account), db: Session = Dep
 
 @router.delete("/cuenta")
 def desconectar(user: models.User = Depends(require_gloma_account), db: Session = Depends(get_db)):
-    team_id = _team_gloma(db, user)
+    team_id = _team_gloma(db, user, solo_owner=True)
     svc.desconectar(db, team_id)
     return {"ok": True}
 
@@ -234,7 +251,7 @@ def preparar(
     user: models.User = Depends(require_gloma_account),
     db: Session = Depends(get_db),
 ):
-    team_id = _team_gloma(db, user)
+    team_id = _team_gloma(db, user, solo_owner=True)
     try:
         return PrepararOut(**svc.preparar_subida(team_id, body.tamano, body.tipo))
     except svc.TikTokError as exc:
@@ -247,7 +264,7 @@ def publicar(
     user: models.User = Depends(require_gloma_account),
     db: Session = Depends(get_db),
 ):
-    team_id = _team_gloma(db, user)
+    team_id = _team_gloma(db, user, solo_owner=True)
     op = svc.Opciones(
         modo=body.modo, titulo=body.titulo, privacy_level=body.privacy_level,
         permitir_comentarios=body.permitir_comentarios, permitir_duo=body.permitir_duo,
